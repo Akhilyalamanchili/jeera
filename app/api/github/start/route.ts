@@ -1,0 +1,47 @@
+import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { workspace } from "@/lib/supabase";
+import { githubConfig, callback } from "@/lib/github";
+import { appUrl } from "@/lib/config";
+export async function GET(request: Request) {
+  const ctx = await workspace();
+  const config = githubConfig();
+  if (!ctx || !config)
+    return new Response("Configure the GitHub App first.", { status: 503 });
+  const search = new URL(request.url).searchParams;
+  const pid = search.get("project");
+  const repo = search.get("repo");
+  if (pid) {
+    if (
+      !z.uuid().safeParse(pid).success ||
+      !repo ||
+      !/^[-A-Za-z0-9_.]+\/[-A-Za-z0-9_.]+$/.test(repo)
+    )
+      return new Response("Enter a GitHub repository as owner/name.", {
+        status: 400,
+      });
+    const { data } = await ctx.client.rpc("manages_project", { p: pid });
+    if (!data)
+      return new Response("Project lead access required.", { status: 403 });
+  }
+  const state = crypto.randomUUID();
+  (await cookies()).set(
+    "jeera_github",
+    JSON.stringify({ state, pid, repo, user: ctx.user.id }),
+    {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: appUrl().startsWith("https:"),
+      maxAge: 600,
+      path: "/api/github",
+    },
+  );
+  const next = new URL("https://github.com/login/oauth/authorize");
+  next.search = new URLSearchParams({
+    client_id: config.client,
+    redirect_uri: callback(),
+    state,
+  }).toString();
+  return NextResponse.redirect(next);
+}
