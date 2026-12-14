@@ -1,0 +1,321 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+
+const workspace = "00000000-0000-4000-8000-000000000030";
+const mentor = "10000000-0000-4000-8000-000000000001";
+const lead = "10000000-0000-4000-8000-000000000002";
+const student = "10000000-0000-4000-8000-000000000003";
+const other = "10000000-0000-4000-8000-000000000004";
+const outsider = "10000000-0000-4000-8000-000000000005";
+
+test("migrations and RLS support the Super30 workflow", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+  create role anon; create role authenticated; create role service_role bypassrls;
+  create schema auth; create schema storage;
+  create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb);
+  create function auth.uid() returns uuid language sql as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint);
+  create table storage.objects(bucket_id text,name text);
+  alter table storage.objects enable row level security;
+  create publication supabase_realtime;
+  grant usage on schema auth,storage to authenticated,service_role;
+  grant select,insert,update,delete on storage.objects to authenticated;
+  alter default privileges in schema public grant select,insert,update,delete on tables to authenticated,anon,service_role;
+ `);
+  for (const name of (await readdir("supabase/migrations")).sort())
+    await db.exec(await readFile("supabase/migrations/" + name, "utf8"));
+  const as = async (user: string) => {
+    await db.exec("reset role; set role authenticated");
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [
+      user,
+    ]);
+  };
+  const scalar = async <T>(sql: string, params: unknown[] = []) =>
+    (await db.query<{ result: T }>(sql, params)).rows[0]?.result;
+  for (const [index, user] of [
+    mentor,
+    lead,
+    student,
+    other,
+    outsider,
+  ].entries()) {
+    await db.query("insert into auth.users values($1,$2,now(),$3)", [
+      user,
+      "user" + index + "@example.com",
+      JSON.stringify({ full_name: "User " + index }),
+    ]);
+  }
+  await as(outsider);
+  await db.exec("select public.redeem_workspace_invites()");
+  assert.equal(await scalar("select count(*)::int result from workspaces"), 0);
+  await db.exec("reset role");
+  for (const [index, user] of [mentor, lead, student, other].entries()) {
+    if (user === student) {
+      await db.query(
+        "insert into invitations(workspace_id,email) values($1,$2)",
+        [workspace, "user" + index + "@example.com"],
+      );
+      await as(student);
+      await db.exec("select public.redeem_workspace_invites()");
+      await db.exec("reset role");
+    } else {
+      await db.query("insert into profiles(id,full_name) values($1,$2)", [
+        user,
+        "User " + index,
+      ]);
+      await db.query(
+        "insert into workspace_members(workspace_id,user_id,email,role) values($1,$2,$3,$4)",
+        [
+          workspace,
+          user,
+          "user" + index + "@example.com",
+          user === mentor ? "mentor" : "student",
+        ],
+      );
+    }
+  }
+  await as(student);
+  assert.equal(
+    await scalar("select role result from workspace_members"),
+    "student",
+  );
+  await assert.rejects(db.query("update workspace_members set role='mentor'"));
+  await assert.rejects(db.query("update profiles set github_user_id=42"));
+  await as(lead);
+  const team = await scalar<string>(
+    "select create_team($1,'Engineers','Engineering','{}','{}',3,null,true) result",
+    [workspace],
+  );
+  await as(student);
+  await db.query("select team_request($1,$2,'request')", [team, student]);
+  await assert.rejects(
+    db.query("select team_request($1,$2,'request')", [team, student]),
+  );
+  await assert.rejects(
+    db.query("select resolve_team_request($1,$2,'request','accepted')", [
+      team,
+      student,
+    ]),
+  );
+  await as(lead);
+  await db.query("select resolve_team_request($1,$2,'request','accepted')", [
+    team,
+    student,
+  ]);
+  const project = await scalar<string>(
+    "insert into projects(workspace_id,team_id,key,name,lead_id) values($1,$2,'JEA','JEERA',$3) returning id result",
+    [workspace, team, lead],
+  );
+  const create = (
+    kind: string,
+    parent: string | null,
+    assignee: string | null = null,
+  ) =>
+    scalar<string>(
+      "insert into issues(project_id,type,parent_id,title,assignee_id) values($1,$2::issue_type,$3,$2::issue_type::text,$4) returning id result",
+      [project, kind, parent, assignee],
+    );
+  const epic = await create("epic", null);
+  const story = await create("story", epic);
+  await assert.rejects(create("task", epic));
+  const task = await create("task", story, student);
+  const subtask = await create("subtask", task, student);
+  assert.equal(
+    await scalar("select issue_key result from issues where id=$1", [subtask]),
+    "JEA-4",
+  );
+  await assert.rejects(
+    db.query("update issues set parent_id=id where id=$1", [task]),
+  );
+  await as(other);
+  assert.equal(await scalar("select count(*)::int result from projects"), 0);
+  assert.equal(await scalar("select count(*)::int result from issues"), 0);
+  await as(student);
+  await assert.rejects(
+    db.query("update issues set title='Changed' where id=$1", [task]),
+  );
+  await db.query("update issues set status='Done' where id=$1", [task]);
+  assert.equal(
+    await scalar("select status result from issues where id=$1", [task]),
+    "Done",
+  );
+  await db.query(
+    "insert into issue_comments(issue_id,body) values($1,'Ready for review')",
+    [task],
+  );
+  await assert.rejects(
+    db.query(
+      "insert into issue_comments(issue_id,body,author_id) values($1,'Spoofed',$2)",
+      [task, mentor],
+    ),
+  );
+  await as(mentor);
+  const assignment = await scalar<string>(
+    "select create_assignment($1,$2,$3,false,true,'[]') result",
+    [
+      workspace,
+      JSON.stringify({
+        title: "Build JEERA",
+        description: "Description",
+        instructions: "Instructions",
+        type: "individual",
+        deadline: "2030-01-01T00:00:00Z",
+        max_marks: 50,
+        criteria: "Code quality",
+        requirements: "GitHub repository",
+      }),
+      [student],
+    ],
+  );
+  await as(other);
+  assert.equal(await scalar("select count(*)::int result from assignments"), 0);
+  await as(student);
+  const target = await scalar<string>(
+    "select id result from assignment_targets where assignment_id=$1",
+    [assignment],
+  );
+  const content = JSON.stringify({
+    response: "First version",
+    notes: "",
+    repository_url: "",
+    deployment_url: "",
+  });
+  await db.query(
+    "insert into storage.objects(bucket_id,name) values('jeera-files',$1)",
+    ["submission/" + target + "/" + student + "/file"],
+  );
+  await assert.rejects(
+    db.query(
+      "insert into storage.objects(bucket_id,name) values('jeera-files',$1)",
+      ["submission/" + target + "/" + other + "/file"],
+    ),
+  );
+  const sub = await scalar<string>(
+    "select submit_assignment($1,$2,$3) result",
+    [
+      target,
+      content,
+      JSON.stringify([
+        {
+          path: "submission/" + target + "/" + student + "/file",
+          filename: "work.txt",
+        },
+      ]),
+    ],
+  );
+  await assert.rejects(
+    db.query("select submit_assignment($1,$2,'[]')", [target, content]),
+  );
+  await assert.rejects(
+    db.query("select review_assignment($1,'Evaluated',50,'Spoofed')", [sub]),
+  );
+  await assert.rejects(
+    db.query(
+      "insert into assignment_evaluations(submission_id,evaluator_id,status,marks) values($1,$2,'Evaluated',50)",
+      [sub, student],
+    ),
+  );
+  await as(mentor);
+  await db.query(
+    "select review_assignment($1,'Revision Requested',null,'Revise the README')",
+    [sub],
+  );
+  await as(student);
+  const second = await scalar<string>(
+    "select submit_assignment($1,$2,'[]') result",
+    [target, content],
+  );
+  assert.notEqual(second, sub);
+  await as(mentor);
+  await assert.rejects(
+    db.query("select review_assignment($1,'Evaluated',51,'Too high')", [
+      second,
+    ]),
+  );
+  await db.query("select review_assignment($1,'Evaluated',48,'Pass')", [
+    second,
+  ]);
+  await as(student);
+  assert.equal(
+    await scalar("select count(*)::int result from assignment_submissions"),
+    2,
+  );
+  assert.equal(
+    await scalar(
+      "select marks::int result from assignment_evaluations where submission_id=$1",
+      [second],
+    ),
+    48,
+  );
+  assert.ok(
+    (await scalar<number>("select count(*)::int result from notifications")) >=
+      4,
+  );
+  await assert.rejects(
+    db.query("select link_github_repo($1,'{}','{}')", [project]),
+  );
+  await db.exec("reset role; set role service_role");
+  await db.query("select link_github_repo($1,$2,$3)", [
+    project,
+    JSON.stringify({ id: 7, account: "super30" }),
+    JSON.stringify({
+      id: 9,
+      full_name: "super30/jeera",
+      html_url: "https://github.com/super30/jeera",
+      private: true,
+    }),
+  ]);
+  const event = JSON.stringify([
+    {
+      kind: "pull_request",
+      id: "2",
+      title: "JEA-3 Add callback",
+      actor: "student",
+      url: "https://github.com/super30/jeera/pull/2",
+      state: "Open",
+      date: "2026-12-14T00:00:00Z",
+      keys: ["JEA-3"],
+    },
+  ]);
+  for (let i = 0; i < 2; i++)
+    await db.query(
+      "select ingest_github('delivery','pull_request',7,9,$1,null,'{}',null)",
+      [event],
+    );
+  assert.equal(
+    await scalar("select count(*)::int result from github_webhook_events"),
+    1,
+  );
+  assert.equal(
+    await scalar("select issue_id result from github_activity"),
+    task,
+  );
+  await as(other);
+  assert.equal(
+    await scalar("select count(*)::int result from github_activity"),
+    0,
+  );
+  assert.equal(
+    await scalar("select count(*)::int result from storage.objects"),
+    0,
+  );
+  await as(student);
+  assert.equal(
+    await scalar("select count(*)::int result from storage.objects"),
+    1,
+  );
+  await as(mentor);
+  await db.query("update workspace_members set active=false where user_id=$1", [
+    student,
+  ]);
+  await as(student);
+  assert.equal(await scalar("select count(*)::int result from issues"), 0);
+  assert.equal(
+    await scalar("select count(*)::int result from assignment_submissions"),
+    0,
+  );
+});
