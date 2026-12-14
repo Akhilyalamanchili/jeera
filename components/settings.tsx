@@ -79,7 +79,7 @@ export function ProfileSettings({
     <>
       <PageHead
         title="Profile settings"
-        description="Manage your Super30 profile and GitHub identity."
+        description="Manage your profile and GitHub identity."
       />
       <div className="dashboard-grid">
         <Panel title="Your profile">
@@ -204,15 +204,16 @@ export async function Members({ ctx }: { ctx: Context }) {
         .order("created_at", { ascending: false }),
     ),
   ]);
+  const students = members.filter((m) => m.role === "student");
   return (
     <>
       <PageHead
-        title="Member management"
+        title="Student management"
         description="Invite students and manage workspace access."
         actions={
           <Dialog title="Invite a student" trigger="Invite student">
             <p className="muted">
-              Share the registration URL with this student after saving their
+              Share the registration URL with this member after saving their
               invitation.
             </p>
             <ActionForm operation="mentor.invite" label="Save invitation">
@@ -221,43 +222,47 @@ export async function Members({ ctx }: { ctx: Context }) {
           </Dialog>
         }
       />
-      <Panel title="Workspace members">
-        <Table headers={["Member", "Role", "Joined", "Access", "Action"]}>
-          {members.map((m) => (
-            <tr key={m.user_id}>
-              <td>
-                <Link href={"/mentor/members?member=" + m.user_id}>
-                  {profiles.find((p) => p.id === m.user_id)?.full_name ||
-                    m.email}
-                </Link>
-                <small>{m.email}</small>
-              </td>
-              <td className="capital">{m.role}</td>
-              <td>{displayDate(m.created_at)}</td>
-              <td>
-                <Badge tone={m.active ? "green" : "amber"}>
-                  {m.active ? "Active" : "Suspended"}
-                </Badge>
-              </td>
-              <td>
-                {m.role === "student" && (
-                  <ActionForm
-                    compact
-                    variant="outline"
-                    operation="mentor.access"
-                    hidden={{ id: m.user_id, active: m.active ? "" : "on" }}
-                    label={m.active ? "Suspend" : "Restore"}
-                    confirm={
-                      m.active
-                        ? "Suspend workspace access for this student?"
-                        : undefined
-                    }
-                  />
-                )}
-              </td>
-            </tr>
-          ))}
-        </Table>
+      <Panel title="Students">
+        {students.length ? (
+          <Table headers={["Student", "Role", "Joined", "Access", "Action"]}>
+            {students.map((m) => (
+              <tr key={m.user_id}>
+                <td>
+                  <Link href={"/mentor/members?member=" + m.user_id}>
+                    {profiles.find((p) => p.id === m.user_id)?.full_name ||
+                      m.email}
+                  </Link>
+                  <small>{m.email}</small>
+                </td>
+                <td className="capital">{m.role}</td>
+                <td>{displayDate(m.created_at)}</td>
+                <td>
+                  <Badge tone={m.active ? "green" : "amber"}>
+                    {m.active ? "Active" : "Suspended"}
+                  </Badge>
+                </td>
+                <td>
+                  {m.role === "student" && (
+                    <ActionForm
+                      compact
+                      variant="outline"
+                      operation="mentor.access"
+                      hidden={{ id: m.user_id, active: m.active ? "" : "on" }}
+                      label={m.active ? "Suspend" : "Restore"}
+                      confirm={
+                        m.active
+                          ? "Suspend workspace access for this student?"
+                          : undefined
+                      }
+                    />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
+        ) : (
+          <Empty title="No students yet" />
+        )}
       </Panel>
       <Panel title="Invitations">
         {invites.length ? (
@@ -292,7 +297,7 @@ export async function WorkspaceSettings({ ctx }: { ctx: Context }) {
     <>
       <PageHead
         title="Workspace settings"
-        description="Manage Super30 defaults and announcements."
+        description="Manage workspace defaults and announcements."
       />
       <Panel title="Workspace defaults">
         <div className="padded">

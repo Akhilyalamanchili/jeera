@@ -1,8 +1,18 @@
+import { redirect } from "next/navigation";
 import { AuthPage } from "@/components/auth-page";
+import { session } from "@/lib/supabase";
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; portal?: string }>;
 }) {
-  return <AuthPage mode="login" error={Boolean((await searchParams).error)} />;
+  if (await session()) redirect("/dashboard");
+  const query = await searchParams;
+  return (
+    <AuthPage
+      mode="login"
+      error={query.error}
+      portal={query.portal === "mentor" ? "mentor" : undefined}
+    />
+  );
 }

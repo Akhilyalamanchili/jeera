@@ -1,6 +1,17 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { Layers3, SquareCheck, GitBranch, FolderKanban } from "lucide-react";
+import { notFound, redirect } from "next/navigation";
+import {
+  Activity as ActivityIcon,
+  CalendarDays,
+  Columns3,
+  FolderKanban,
+  GitBranch,
+  Layers3,
+  LayoutDashboard,
+  Settings,
+  SquareCheck,
+  type LucideIcon,
+} from "lucide-react";
 import { rows, type Context } from "@/lib/supabase";
 import { descendantProgress, displayDate } from "@/lib/domain";
 import {
@@ -61,6 +72,7 @@ export function ProjectForm({
   project?: Project;
   profiles: Profile[];
 }) {
+  const personal = !team && (!project || project.team_id === null);
   return (
     <ActionForm
       operation={project ? "project.update" : "project.create"}
@@ -68,9 +80,6 @@ export function ProjectForm({
       label={project ? "Save project" : "Create project"}
     >
       <Field label="Project name" name="name" value={project?.name} required />
-      {!project && (
-        <Field label="Project key" name="key" placeholder="JEA" required />
-      )}
       <TextArea
         label="Description"
         name="description"
@@ -83,16 +92,18 @@ export function ProjectForm({
           options={projectStatuses}
           value={project?.status}
         />
-        <Select
-          label="Project lead"
-          name="lead_id"
-          options={profiles.map((p) => ({
-            value: p.id,
-            label: p.full_name || p.username || p.id,
-          }))}
-          blank="Myself"
-          value={project?.lead_id}
-        />
+        {!personal && (
+          <Select
+            label="Project lead"
+            name="lead_id"
+            options={profiles.map((p) => ({
+              value: p.id,
+              label: p.full_name || p.username || p.id,
+            }))}
+            blank="Team lead (default)"
+            value={project?.lead_id}
+          />
+        )}
         <Field
           label="Start date"
           name="starts_on"
@@ -161,21 +172,24 @@ async function projectData(ctx: Context, pid: string) {
         .limit(10000),
     ),
     rows<Profile>(client.from("profiles").select("*").order("full_name")),
-    rows<ProjectMember>(
-      client
-        .from("team_members")
-        .select("user_id")
-        .eq("team_id", project.team_id),
-    ),
+    project.team_id
+      ? rows<ProjectMember>(
+          client
+            .from("team_members")
+            .select("user_id")
+            .eq("team_id", project.team_id),
+        )
+      : Promise.resolve([] as ProjectMember[]),
     rows<ProjectMember>(
       client.from("project_members").select("user_id").eq("project_id", pid),
     ),
     client.rpc("manages_project", { p: pid }),
   ]);
   const eligible = new Set([...team, ...projectMembers].map((m) => m.user_id));
+  const canUseSelf = project.team_id === null || eligible.has(ctx.user.id);
   const people = profiles.filter((p) =>
     manage.data
-      ? eligible.has(p.id) || p.id === ctx.user.id
+      ? eligible.has(p.id) || (canUseSelf && p.id === ctx.user.id)
       : p.id === ctx.user.id,
   );
   return {
@@ -274,15 +288,22 @@ function Tree({ items, all }: { items: Issue[]; all: Issue[] }) {
 }
 const tabs = [
   "Overview",
-  "Backlog",
   "Board",
-  "List",
   "Epics",
   "Sprints",
   "Activity",
   "GitHub",
   "Settings",
 ];
+const tabIcons: Record<string, LucideIcon> = {
+  Overview: LayoutDashboard,
+  Board: Columns3,
+  Epics: Layers3,
+  Sprints: CalendarDays,
+  Activity: ActivityIcon,
+  GitHub: GitBranch,
+  Settings: Settings,
+};
 export async function ProjectPage({
   ctx,
   id,
@@ -313,6 +334,9 @@ export async function ProjectPage({
   );
   const tasks = issues.filter((i) => i.type === "task" || i.type === "subtask");
   const show = filter ? issues.filter((i) => i.type === filter) : issues;
+  const lead = profiles.find((profile) => profile.id === project.lead_id);
+  if (tab === "backlog" || tab === "list")
+    redirect("/projects/" + id + "/board");
   if (
     !tabs.some((t) => t.toLowerCase() === tab) ||
     (tab === "settings" && !manage)
@@ -324,24 +348,39 @@ export async function ProjectPage({
         kicker={project.key + " / Project"}
         title={project.name}
         description={project.description}
-        actions={<Badge tone="rose">{project.status}</Badge>}
+        actions={
+          <div className="row-actions project-head-meta">
+            {lead && (
+              <span className="project-lead">
+                <Avatar person={lead} />
+                <span>{lead.full_name || lead.username || "Project lead"}</span>
+              </span>
+            )}
+            {project.team_id ? null : <Badge>Personal</Badge>}
+            <Badge tone="rose">{project.status}</Badge>
+          </div>
+        }
       />
       <nav className="tabs" aria-label="Project views">
         {tabs
           .filter((t) => t !== "Settings" || manage)
-          .map((t) => (
-            <Link
-              key={t}
-              href={
-                "/projects/" +
-                id +
-                (t === "Overview" ? "" : "/" + t.toLowerCase())
-              }
-              aria-current={t.toLowerCase() === tab ? "page" : undefined}
-            >
-              {t}
-            </Link>
-          ))}
+          .map((t) => {
+            const Icon = tabIcons[t];
+            return (
+              <Link
+                key={t}
+                href={
+                  "/projects/" +
+                  id +
+                  (t === "Overview" ? "" : "/" + t.toLowerCase())
+                }
+                aria-current={t.toLowerCase() === tab ? "page" : undefined}
+              >
+                <Icon size={14} />
+                {t}
+              </Link>
+            );
+          })}
       </nav>
       {tab === "board" && (
         <Board
@@ -352,7 +391,7 @@ export async function ProjectPage({
           create={create}
         />
       )}
-      {(tab === "list" || tab === "backlog" || tab === "epics") && (
+      {tab === "epics" && (
         <>
           <form className="filter-bar" method="get">
             <Select
@@ -365,27 +404,8 @@ export async function ProjectPage({
             <Button variant="outline">Filter</Button>
             <div className="push-right">{create}</div>
           </form>
-          <Panel
-            title={
-              tab === "epics"
-                ? "Issue hierarchy"
-                : tab === "backlog"
-                  ? "Backlog"
-                  : "All issues"
-            }
-          >
-            {tab === "epics" ? (
-              <Tree items={show} all={issues} />
-            ) : (
-              <IssueTable
-                issues={
-                  tab === "backlog"
-                    ? show.filter((i) => i.status === "Backlog")
-                    : show
-                }
-                profiles={profiles}
-              />
-            )}
+          <Panel title="Issue hierarchy">
+            <Tree items={show} all={issues} />
           </Panel>
         </>
       )}
@@ -849,7 +869,7 @@ export async function IssuePage({ ctx, id }: { ctx: Context; id: string }) {
             <div>
               <strong>
                 {profiles.find((p) => p.id === c.author_id)?.full_name ??
-                  "Member"}
+                  "Student"}
               </strong>
               <small>{displayDate(c.created_at)}</small>
               <p className="preserve">{c.body}</p>

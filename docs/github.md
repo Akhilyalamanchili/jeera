@@ -1,6 +1,6 @@
 # GitHub App setup
 
-1. Register a GitHub App owned by the Super30 organization or an administrator. Set its homepage to JEERA’s deployed origin.
+1. Register a GitHub App owned by your GitHub organization or an administrator. Set its homepage to JEERA’s deployed origin.
 2. Set the user authorization callback to `https://YOUR_DOMAIN/api/github/callback`. Leave the setup URL blank and manage installation from GitHub. JEERA uses an explicit authorization step after installation to verify repository access.
 3. Enable webhooks at `https://YOUR_DOMAIN/api/github/webhook`. Set a randomly generated secret and supply the same value as `GITHUB_WEBHOOK_SECRET`.
 4. Grant repository **Contents**, **Metadata**, and **Pull requests** read access. Subscribe to **Push**, **Pull request**, and **Pull request review**.

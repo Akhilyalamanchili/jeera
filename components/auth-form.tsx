@@ -5,7 +5,7 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { authenticate } from "@/lib/auth-actions";
 import { Button } from "./ui/button";
-export function AuthForm({ mode }: { mode: string }) {
+export function AuthForm({ mode, portal }: { mode: string; portal?: string }) {
   const [state, action, pending] = useActionState(authenticate, {});
   const schema = z.object({
     email: mode === "update-password" ? z.string().optional() : z.email(),
@@ -17,13 +17,19 @@ export function AuthForm({ mode }: { mode: string }) {
     mode: "onBlur",
   });
   return (
-    <form action={action} className="form-stack" onBlur={() => void trigger()}>
+    <form
+      action={action}
+      className="form-stack auth-form"
+      onBlur={() => void trigger()}
+    >
       <input type="hidden" name="mode" value={mode} />
+      <input type="hidden" name="portal" value={portal ?? "student"} />
       {mode === "register" && (
         <label>
           Full name
           <input
             {...register("full_name")}
+            placeholder="Alex Morgan"
             autoComplete="name"
             minLength={2}
             required
@@ -32,10 +38,10 @@ export function AuthForm({ mode }: { mode: string }) {
       )}
       {mode !== "update-password" && (
         <label>
-          Email
+          Work email
           <input
             {...register("email")}
-            placeholder="you@example.com"
+            placeholder="you@company.com"
             type="email"
             autoComplete="email"
             required
@@ -47,6 +53,9 @@ export function AuthForm({ mode }: { mode: string }) {
           Password
           <input
             {...register("password")}
+            placeholder={
+              mode === "login" ? "Your password" : "At least 8 characters"
+            }
             type="password"
             minLength={8}
             required
@@ -66,7 +75,7 @@ export function AuthForm({ mode }: { mode: string }) {
           {state.success}
         </p>
       )}
-      <Button disabled={pending}>
+      <Button className="button-block" disabled={pending}>
         {pending
           ? "Please wait…"
           : {

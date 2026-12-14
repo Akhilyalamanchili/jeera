@@ -23,7 +23,7 @@ erDiagram
   GITHUB_REPOSITORY ||--o{ GITHUB_ACTIVITY : receives
 ```
 
-Workspace access lives in `workspace_members`. Role changes require an operator connection. The team membership constraint permits one primary team per workspace. Team decisions lock the team record before admitting members, and the membership uniqueness constraint protects concurrent decisions across teams. Project visibility extends to active members of the owning team, explicit project members, and the workspace mentors.
+Workspace access lives in `workspace_members`. Role changes require an operator connection. The team membership constraint permits one primary team per workspace, and only active students can create teams or hold team membership. Team decisions lock the team record before admitting members, and the membership uniqueness constraint protects concurrent decisions across teams. Team project visibility extends to active members of the owning team, explicit project members, and the workspace mentors. Personal projects stay private to their owner and any explicit project members.
 
 Issues share a relational table with a typed parent foreign key. The foreign key checks parent identity, project identity, and the expected parent type. An Epic has a null parent, and every other type requires a parent exactly one level above it. Project-local issue numbers come from a serialized counter and retain the same key for the life of the issue. Progress rolls up from descendant tasks and subtasks.
 

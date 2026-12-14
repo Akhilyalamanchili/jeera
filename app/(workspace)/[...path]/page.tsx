@@ -19,10 +19,10 @@ export default async function Page({
   params,
   searchParams,
 }: {
-  params: Promise<{ path?: string[] }>;
+  params: Promise<{ path: string[] }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [{ path = [] }, query, ctx] = await Promise.all([
+  const [{ path }, query, ctx] = await Promise.all([
     params,
     searchParams,
     workspace(),
@@ -31,10 +31,6 @@ export default async function Page({
   const param = (key: string) =>
     typeof query[key] === "string" ? query[key] : undefined;
   if (rest.length) notFound();
-  if (!section) {
-    if (ctx?.mentor) redirect("/mentor");
-    return <Dashboard ctx={ctx} />;
-  }
   if (!ctx)
     return (
       <>
@@ -100,10 +96,18 @@ export default async function Page({
   }
   if (id && !z.uuid().safeParse(id).success) notFound();
   if (tab && section !== "projects") notFound();
-  if (section === "my-tasks" && !id)
+  if (section === "my-tasks" && !id) {
+    if (ctx.mentor) redirect("/mentor");
     return <Dashboard ctx={ctx} mode="tasks" query={query} />;
-  if (section === "my-team" && !id) return <Teams ctx={ctx} mine />;
-  if (section === "teams") return <Teams ctx={ctx} id={id} />;
+  }
+  if (section === "my-team" && !id) {
+    if (ctx.mentor) redirect("/mentor/teams");
+    return <Teams ctx={ctx} mine />;
+  }
+  if (section === "teams") {
+    if (!id && ctx.mentor) redirect("/mentor/teams");
+    return <Teams ctx={ctx} id={id} />;
+  }
   if (section === "projects")
     return id ? (
       <ProjectPage
@@ -117,8 +121,10 @@ export default async function Page({
       <ProjectsIndex ctx={ctx} />
     );
   if (section === "issues" && id) return <IssuePage ctx={ctx} id={id} />;
-  if (section === "assignments")
+  if (section === "assignments") {
+    if (!id && ctx.mentor) redirect("/mentor/assignments");
     return <Assignments ctx={ctx} id={id} filter={param("status")} />;
+  }
   if (section === "notifications" && !id) return <Notifications ctx={ctx} />;
   if (section === "profile" && !id)
     return <ProfileSettings ctx={ctx} notice={param("github")} />;

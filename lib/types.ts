@@ -58,7 +58,7 @@ export type RequestRow = {
 };
 export type Project = {
   id: string;
-  team_id: string;
+  team_id: string | null;
   key: string;
   name: string;
   description: string;
@@ -68,6 +68,7 @@ export type Project = {
   due_on: string | null;
   tags: string[];
 };
+export type ProjectWithAccess = Project & { canManage?: boolean };
 export type Issue = {
   id: string;
   project_id: string;

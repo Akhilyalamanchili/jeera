@@ -41,6 +41,17 @@ export function assignmentStatus(
   if (new Date(a.deadline).getTime() < now) return "Overdue";
   return t?.started_at ? "In Progress" : "Published";
 }
+export function projectKey(name: string) {
+  const cleaned = name.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  if (!cleaned) return "PRJ";
+  const prefixed = /^[A-Z]/.test(cleaned) ? cleaned : "P" + cleaned;
+  return prefixed.slice(0, 3).padEnd(2, "X");
+}
+export function projectTone(key: string) {
+  let sum = 0;
+  for (const character of key) sum = (sum + character.charCodeAt(0)) % 6;
+  return sum;
+}
 export function initial(name: string) {
   return (
     name

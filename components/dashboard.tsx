@@ -21,6 +21,7 @@ import type {
   Assignment,
   Evaluation,
   Issue,
+  Profile,
   Project,
   Submission,
   Target,
@@ -38,6 +39,7 @@ import {
   Table,
 } from "./presentation";
 import { Button } from "./ui/button";
+import { Board } from "./board";
 
 type Query = Record<string, string | string[] | undefined>;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -112,6 +114,7 @@ export async function Dashboard({
             .order("created_at", { ascending: false })
             .limit(10000),
         ),
+        rows<Profile>(client.from("profiles").select("*").order("full_name")),
         rows<Activity>(
           relevantActivity!
             .order("created_at", { ascending: false })
@@ -160,12 +163,14 @@ export async function Dashboard({
               .select("user_id", { count: "exact", head: true })
               .eq("workspace_id", ctx.id)
               .eq("active", true)
+              .eq("role", "student")
           : Promise.resolve({ count: 0 }),
       ])
     : null;
   const [
-    projects,
+    rawProjects,
     allIssues,
+    profiles,
     activity,
     allAssignments,
     announcements,
@@ -174,7 +179,10 @@ export async function Dashboard({
     evaluations,
     teams,
     memberCount,
-  ] = values ?? [[], [], [], [], [], [], [], [], [], { count: 0 }];
+  ] = values ?? [[], [], [], [], [], [], [], [], [], [], { count: 0 }];
+  const projects = ctx?.mentor
+    ? rawProjects.filter((p) => p.team_id !== null)
+    : rawProjects;
   const studentTargets = student
     ? targets.filter(
         (t) =>
@@ -198,6 +206,10 @@ export async function Dashboard({
       (!project || i.project_id === project) &&
       (mentor || i.assignee_id === subject) &&
       (!progress || inRange(i.completed_at || i.created_at)),
+  );
+  const boardIssues = allIssues.filter(
+    (i) =>
+      projectIds.has(i.project_id) && (!project || i.project_id === project),
   );
   const tasks = scoped.filter(work);
   const done = tasks.filter((i) => i.status === "Done");
@@ -244,6 +256,7 @@ export async function Dashboard({
     tone: string,
     foot: string,
   ) => ({ label, value: ctx ? value : "—", icon, tone, foot });
+  const boardView = mode === "dashboard";
   return (
     <>
       <PageHead
@@ -252,31 +265,35 @@ export async function Dashboard({
             ? "Workspace management"
             : progress
               ? student
-                ? "Member management"
+                ? "Student progress"
                 : "Personal workspace"
               : undefined
         }
         title={
           mentor
             ? mode === "analytics"
-              ? "Batch analytics"
-              : "Batch overview"
+              ? "Analytics"
+              : "Overview"
             : progress
               ? student
                 ? student.name + " · Progress"
                 : "My tasks"
-              : name
-                ? "Welcome back, " + name
-                : "Workspace overview"
+              : boardView
+                ? "Workspace board"
+                : name
+                  ? "Welcome back, " + name
+                  : "Workspace overview"
         }
         description={
           mentor
-            ? "Track engineering delivery and assignment progress across Super30."
+            ? "Track engineering delivery and assignment progress across your workspace."
             : progress
               ? student
                 ? "Review assigned work, deadlines and contribution history."
                 : "Review your assigned work, deadlines and contributions."
-              : "Here’s what’s happening in your Super30 engineering workspace."
+              : boardView
+                ? "Track work across projects from backlog to done."
+                : "Here’s what’s happening across your engineering workspace."
         }
         actions={
           <>
@@ -292,7 +309,7 @@ export async function Dashboard({
               >
                 <CalendarDays size={16} />
                 {student
-                  ? "All members"
+                  ? "All students"
                   : mentor
                     ? "View analytics"
                     : "My progress"}
@@ -323,6 +340,15 @@ export async function Dashboard({
           <More href="/login">Sign in</More>
         </section>
       )}
+      {boardView && ctx && (
+        <Board
+          issues={boardIssues}
+          profiles={profiles}
+          manage={false}
+          userId={ctx.user.id}
+          create={null}
+        />
+      )}
       {progress && (
         <form className="filter-bar" method="get">
           {student && <input type="hidden" name="member" value={student.id} />}
@@ -348,130 +374,133 @@ export async function Dashboard({
           <Button variant="outline">Apply filters</Button>
         </form>
       )}
-      <Stats
-        values={
-          mentor
-            ? [
-                stat(
-                  "Members",
-                  memberCount.count ?? 0,
-                  UsersRound,
-                  "rose",
-                  "Active cohort members",
-                ),
-                stat(
-                  "Active teams",
-                  teams.filter((t) => t.published).length,
-                  UsersRound,
-                  "blue",
-                  "Published teams",
-                ),
-                stat(
-                  "Active projects",
-                  projects.filter((p) => p.status === "Active").length,
-                  FolderKanban,
-                  "violet",
-                  "Projects in delivery",
-                ),
-                stat(
-                  "Total epics",
-                  scoped.filter((i) => i.type === "epic").length,
-                  BookOpen,
-                  "rose",
-                  "Engineering objectives",
-                ),
-                stat(
-                  "Total stories",
-                  scoped.filter((i) => i.type === "story").length,
-                  BookOpen,
-                  "blue",
-                  "Product requirements",
-                ),
-                stat(
-                  "Total tasks",
-                  tasks.length,
-                  ListTodo,
-                  "violet",
-                  "Tasks and subtasks",
-                ),
-                stat(
-                  "Completed tasks",
-                  done.length,
-                  CheckCircle2,
-                  "green",
-                  "Moved to Done",
-                ),
-                stat(
-                  "Blocked tasks",
-                  blocked.length,
-                  TriangleAlert,
-                  "rose",
-                  "Needs attention",
-                ),
-                stat(
-                  "Overdue tasks",
-                  overdue.length,
-                  Clock3,
-                  "amber",
-                  "Past due date",
-                ),
-                stat(
-                  "Active assignments",
-                  assignments.filter(
-                    (a) =>
-                      a.published_at && new Date(a.deadline).getTime() >= now(),
-                  ).length,
-                  ClipboardList,
-                  "violet",
-                  "Published and open",
-                ),
-                stat(
-                  "Pending submissions",
-                  pending,
-                  Clock3,
-                  "amber",
-                  "Awaiting evaluation",
-                ),
-                stat(
-                  "Evaluated submissions",
-                  completedAssignments,
-                  CheckCircle2,
-                  "green",
-                  "Graded and recorded",
-                ),
-              ]
-            : [
-                stat(
-                  "Assigned to me",
-                  tasks.length,
-                  ListTodo,
-                  "violet",
-                  "Across your projects",
-                ),
-                stat(
-                  "In progress",
-                  active.length,
-                  Clock3,
-                  "blue",
-                  "Currently underway",
-                ),
-                stat(
-                  "Completed",
-                  done.length,
-                  CheckCircle2,
-                  "green",
-                  "Moved to Done",
-                ),
-                stat(
-                  progress ? "Blocked" : "Overdue",
-                  progress ? blocked.length : overdue.length,
-                  TriangleAlert,
-                  "rose",
-                  progress ? "Needs attention" : "Past due date",
-                ),
-              ]
-        }
-      />
+      {!boardView && (
+        <Stats
+          values={
+            mentor
+              ? [
+                  stat(
+                    "Students",
+                    memberCount.count ?? 0,
+                    UsersRound,
+                    "rose",
+                    "Active students",
+                  ),
+                  stat(
+                    "Active teams",
+                    teams.filter((t) => t.published).length,
+                    UsersRound,
+                    "blue",
+                    "Published teams",
+                  ),
+                  stat(
+                    "Active projects",
+                    projects.filter((p) => p.status === "Active").length,
+                    FolderKanban,
+                    "violet",
+                    "Projects in delivery",
+                  ),
+                  stat(
+                    "Total epics",
+                    scoped.filter((i) => i.type === "epic").length,
+                    BookOpen,
+                    "rose",
+                    "Engineering objectives",
+                  ),
+                  stat(
+                    "Total stories",
+                    scoped.filter((i) => i.type === "story").length,
+                    BookOpen,
+                    "blue",
+                    "Product requirements",
+                  ),
+                  stat(
+                    "Total tasks",
+                    tasks.length,
+                    ListTodo,
+                    "violet",
+                    "Tasks and subtasks",
+                  ),
+                  stat(
+                    "Completed tasks",
+                    done.length,
+                    CheckCircle2,
+                    "green",
+                    "Moved to Done",
+                  ),
+                  stat(
+                    "Blocked tasks",
+                    blocked.length,
+                    TriangleAlert,
+                    "rose",
+                    "Needs attention",
+                  ),
+                  stat(
+                    "Overdue tasks",
+                    overdue.length,
+                    Clock3,
+                    "amber",
+                    "Past due date",
+                  ),
+                  stat(
+                    "Active assignments",
+                    assignments.filter(
+                      (a) =>
+                        a.published_at &&
+                        new Date(a.deadline).getTime() >= now(),
+                    ).length,
+                    ClipboardList,
+                    "violet",
+                    "Published and open",
+                  ),
+                  stat(
+                    "Pending submissions",
+                    pending,
+                    Clock3,
+                    "amber",
+                    "Awaiting evaluation",
+                  ),
+                  stat(
+                    "Evaluated submissions",
+                    completedAssignments,
+                    CheckCircle2,
+                    "green",
+                    "Graded and recorded",
+                  ),
+                ]
+              : [
+                  stat(
+                    "Assigned to me",
+                    tasks.length,
+                    ListTodo,
+                    "violet",
+                    "Across your projects",
+                  ),
+                  stat(
+                    "In progress",
+                    active.length,
+                    Clock3,
+                    "blue",
+                    "Currently underway",
+                  ),
+                  stat(
+                    "Completed",
+                    done.length,
+                    CheckCircle2,
+                    "green",
+                    "Moved to Done",
+                  ),
+                  stat(
+                    progress ? "Blocked" : "Overdue",
+                    progress ? blocked.length : overdue.length,
+                    TriangleAlert,
+                    "rose",
+                    progress ? "Needs attention" : "Past due date",
+                  ),
+                ]
+          }
+        />
+      )}
       {mentor ? (
         <Panel
           title="Team delivery"
@@ -507,66 +536,68 @@ export async function Dashboard({
         </Panel>
       ) : (
         <>
-          <div className="dashboard-grid">
-            <Panel
-              title={student ? "Assigned work" : "My work"}
-              description="Tasks and subtasks assigned to you"
-              action={!progress && <More href="/my-tasks">View all</More>}
-            >
-              {tasks.length ? (
-                <Table headers={["Issue", "Status", "Due"]}>
-                  {tasks.slice(0, progress ? 100 : 7).map((i) => (
-                    <tr key={i.id}>
-                      <td>
-                        <Link href={"/issues/" + i.id}>
-                          <small>{i.issue_key}</small>
-                          {i.title}
-                        </Link>
-                      </td>
-                      <td>
-                        <Badge>{i.status}</Badge>
-                      </td>
-                      <td>{displayDate(i.due_on)}</td>
-                    </tr>
-                  ))}
-                </Table>
-              ) : (
-                <Empty
-                  title="No assigned work yet"
-                  detail="Tasks assigned to you will show up here."
-                  icon={ListTodo}
-                />
-              )}
-            </Panel>
-            <Panel
-              title="Upcoming deadlines"
-              description="Your next due dates"
-              action={<CalendarDays className="muted" size={18} />}
-            >
-              <div>
-                {deadlines.length ? (
-                  deadlines.slice(0, 6).map((i) => (
-                    <Link
-                      className="list-line"
-                      href={"/issues/" + i.id}
-                      key={i.id}
-                    >
-                      <span>
-                        {i.issue_key} · {i.title}
-                      </span>
-                      <Badge>{displayDate(i.due_on)}</Badge>
-                    </Link>
-                  ))
+          {!boardView && (
+            <div className="dashboard-grid">
+              <Panel
+                title={student ? "Assigned work" : "My work"}
+                description="Tasks and subtasks assigned to you"
+                action={!progress && <More href="/my-tasks">View all</More>}
+              >
+                {tasks.length ? (
+                  <Table headers={["Issue", "Status", "Due"]}>
+                    {tasks.slice(0, progress ? 100 : 7).map((i) => (
+                      <tr key={i.id}>
+                        <td>
+                          <Link href={"/issues/" + i.id}>
+                            <small>{i.issue_key}</small>
+                            {i.title}
+                          </Link>
+                        </td>
+                        <td>
+                          <Badge>{i.status}</Badge>
+                        </td>
+                        <td>{displayDate(i.due_on)}</td>
+                      </tr>
+                    ))}
+                  </Table>
                 ) : (
                   <Empty
-                    title="No upcoming deadlines"
-                    detail="Project due dates will appear here."
-                    icon={CalendarDays}
+                    title="No assigned work yet"
+                    detail="Tasks assigned to you will show up here."
+                    icon={ListTodo}
                   />
                 )}
-              </div>
-            </Panel>
-          </div>
+              </Panel>
+              <Panel
+                title="Upcoming deadlines"
+                description="Your next due dates"
+                action={<CalendarDays className="muted" size={18} />}
+              >
+                <div>
+                  {deadlines.length ? (
+                    deadlines.slice(0, 6).map((i) => (
+                      <Link
+                        className="list-line"
+                        href={"/issues/" + i.id}
+                        key={i.id}
+                      >
+                        <span>
+                          {i.issue_key} · {i.title}
+                        </span>
+                        <Badge>{displayDate(i.due_on)}</Badge>
+                      </Link>
+                    ))
+                  ) : (
+                    <Empty
+                      title="No upcoming deadlines"
+                      detail="Project due dates will appear here."
+                      icon={CalendarDays}
+                    />
+                  )}
+                </div>
+              </Panel>
+            </div>
+          )}
           {progress && (
             <Panel title="Delivery progress">
               <div className="padded">
@@ -596,7 +627,7 @@ export async function Dashboard({
           description="Updates from engineering work"
           action={<GitPullRequest size={18} className="muted" />}
         >
-          <Timeline activity={visibleActivity} />
+          <Timeline activity={visibleActivity} profiles={profiles} />
         </Panel>
         <Panel
           title={mentor ? "Assignment performance" : "Assignments"}

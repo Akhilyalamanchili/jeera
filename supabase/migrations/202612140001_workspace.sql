@@ -10,7 +10,7 @@ create table public.workspaces (
  max_team_size int not null default 6 check (max_team_size between 3 and 30),
  story_points int[] not null default '{1,2,3,5,8,13}', created_at timestamptz not null default now()
 );
-insert into public.workspaces(id,name,slug) values ('00000000-0000-4000-8000-000000000030','Super30','super30');
+insert into public.workspaces(id,name,slug) values ('00000000-0000-4000-8000-000000000030','Personal Workspace','workspace');
 create table public.profiles (
  id uuid primary key references auth.users on delete cascade, full_name text not null default '',
  username text unique check (username ~ '^[a-zA-Z0-9_-]{3,30}$'), avatar_url text,

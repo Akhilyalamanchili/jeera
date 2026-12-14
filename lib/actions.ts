@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { workspace } from "./supabase";
 import { issueTypes, statuses, priorities, projectStatuses } from "./types";
+import { projectKey } from "./domain";
 import type { Result } from "./auth-actions";
 
 const uuid = z.uuid();
@@ -44,7 +45,7 @@ const project = z.object({
   starts_on: date,
   due_on: date,
   tags: list,
-  lead_id: optionalId,
+  lead_id: optionalId.optional(),
 });
 const issue = z.object({
   title: short,
@@ -178,40 +179,70 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
         break;
       }
       case "project.create": {
-        const { team_id, key, ...v } = parse(
-          project.extend({
-            team_id: uuid,
-            key: z
-              .string()
-              .trim()
-              .toUpperCase()
-              .regex(/^[A-Z][A-Z0-9]{1,9}$/),
-          }),
+        const { team_id, ...v } = parse(
+          project.extend({ team_id: optionalId.optional() }),
         );
-        result = await client
-          .from("projects")
-          .insert({
-            ...v,
-            lead_id: v.lead_id || user.id,
-            team_id,
-            key,
-            workspace_id: w,
-          })
-          .select("id")
-          .single();
+        let lead_id = v.lead_id || null;
+        if (!team_id) lead_id = user.id;
+        else if (!lead_id) {
+          const { data: teamLead } = await client
+            .from("team_members")
+            .select("user_id")
+            .eq("team_id", team_id)
+            .eq("role", "lead")
+            .maybeSingle();
+          lead_id = teamLead?.user_id ?? user.id;
+        }
+        const baseKey = projectKey(v.name);
+        let key = baseKey;
+        let saved: unknown = null;
+        let lastError: { message: string } | null = null;
+        for (let attempt = 0; attempt < 20; attempt++) {
+          const { data, error } = await client
+            .from("projects")
+            .insert({
+              ...v,
+              lead_id,
+              team_id: team_id ?? null,
+              key,
+              workspace_id: w,
+            })
+            .select("id")
+            .single();
+          if (!error) {
+            saved = data;
+            lastError = null;
+            break;
+          }
+          if (error.code !== "23505") {
+            lastError = error;
+            break;
+          }
+          const suffix = String(10 + Math.floor(Math.random() * 90));
+          key = (baseKey.slice(0, 2) + suffix).slice(0, 10);
+        }
+        result = saved
+          ? { data: saved, error: null }
+          : {
+              data: null,
+              error: lastError ?? {
+                message: "Unable to generate a unique project key.",
+              },
+            };
         if (result.data)
           destination = "/projects/" + (result.data as { id: string }).id;
         break;
       }
       case "project.update": {
         const { id, ...v } = parse(project.extend({ id: uuid }));
+        const patch: Record<string, unknown> = {
+          ...v,
+          updated_at: new Date().toISOString(),
+        };
+        if (!v.lead_id) delete patch.lead_id;
         result = await client
           .from("projects")
-          .update({
-            ...v,
-            lead_id: v.lead_id || user.id,
-            updated_at: new Date().toISOString(),
-          })
+          .update(patch)
           .eq("id", id)
           .select("id")
           .single();

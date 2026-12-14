@@ -1,6 +1,8 @@
 # JEERA
 
-JEERA is Super30’s private engineering workspace. Use it to form teams, manage a project from Epic to Subtask, track delivery on a Kanban board, link GitHub development activity, and submit and evaluate cohort assignments.
+JEERA is a project management workspace for engineering teams. Plan work from Epic to Subtask, run delivery on a Kanban board, link GitHub activity, and review team submissions in one place.
+
+The application is a single Next.js App Router codebase. Server components and server actions perform every database and authentication call, so the browser never talks to PostgreSQL directly.
 
 ## Local development
 
@@ -10,27 +12,25 @@ You need Node.js 22 or later. For local Supabase you also need Docker and the Su
 2. Run `supabase start` and `supabase db reset` for a local instance. Use `supabase status` to obtain its URL and keys. For a hosted project, link it with `supabase link --project-ref YOUR_PROJECT_REF` and run `supabase db push`.
 3. Copy `.env.example` to `.env.local` and provide the Supabase URL, publishable key, and server-only service role key. Set `APP_URL` if you change the development origin.
 4. Run `npm run dev` and open `http://localhost:3000`.
-5. For a local sample cohort, set `JEERA_SEED_PASSWORD` in `.env.local` and run `npm run seed`. The script accepts loopback Supabase hosts and prints the three test account emails. Clear sample data with a local database reset.
+5. For a local sample workspace, set `JEERA_SEED_PASSWORD` in `.env.local` and run `npm run seed`. The script accepts loopback Supabase hosts and prints the test account emails.
 
-## First mentor and student invitations
+## Accounts and workspaces
 
-Register the mentor account and verify their email. Use the Supabase SQL Editor or an operator connection to bootstrap that verified account. Replace the email in this transaction.
+Open the landing page and choose **Sign up free**. Create an account with your name, email, and password, then confirm the verification email. Local Supabase delivers mail to `http://localhost:54324`.
+
+JEERA opens in the **Personal Workspace** by default. Student signups and sign-ins use the main auth pages, and every new account joins the shared class workspace automatically as a **student**. Students can form teams, create projects, and invite classmates to their team. Personal projects work in the Personal Workspace with the same Kanban board, backlog, sprints, and task hierarchy as team projects; create one from **Projects → New project**. Once a student joins a team, the workspace switcher in the sidebar lists that team so they can jump to its team workspace.
+
+Mentors use the **Mentor login** link in the site footer. Mentor accounts are managed by the workspace operator; to promote a registered account, run:
 
 ```sql
-begin;
-insert into public.profiles(id,full_name)
-select id,coalesce(raw_user_meta_data->>'full_name','')
-from auth.users where lower(email)='mentor@example.org' and email_confirmed_at is not null
-on conflict(id) do nothing;
-insert into public.workspace_members(workspace_id,user_id,email,role)
-select w.id,u.id,lower(u.email),'mentor'
-from auth.users u cross join public.workspaces w
-where w.slug='super30' and lower(u.email)='mentor@example.org' and u.email_confirmed_at is not null
-on conflict(workspace_id,user_id) do update set role='mentor',active=true;
-commit;
+update public.workspace_members
+set role = 'mentor'
+where email = 'mentor@example.com';
 ```
 
-The mentor saves invitations under **Member Management** and shares the registration URL with invitees. Registration creates a Supabase Auth account. JEERA grants workspace access after the user verifies the invited email address and signs in. Mentors can suspend and restore student access from the same page.
+Mentors land on the mentor dashboard and can invite students, manage workspace settings, and review every team. Invitations stay tied to verified email addresses.
+
+When Supabase cannot deliver a confirmation email — reserved domains such as `test.com`, or the project’s email rate limit — JEERA falls back to creating the account server-side as confirmed and signs the user in immediately. This requires `SUPABASE_SERVICE_ROLE_KEY`. Without it, signup returns a configuration message instead.
 
 ## Verification
 
@@ -41,7 +41,11 @@ npm test
 npm run build
 ```
 
-The tests apply every migration to embedded PostgreSQL and exercise role escalation prevention, project privacy, invitation redemption, membership decisions, hierarchy validation, issue updates, file access, submission versions, grading, and idempotent GitHub delivery. The harness supplies the small Auth and Storage schemas needed by the migrations. Hosted Supabase Auth, Storage, and Realtime and live GitHub delivery need credentialed integration checks.
+The tests apply every migration to embedded PostgreSQL and exercise role escalation prevention, project privacy, invitation redemption, membership decisions, hierarchy validation, issue updates, file access, submission versions, grading, and idempotent GitHub delivery. The harness supplies the small Auth and Storage schemas needed by the migrations. Hosted Supabase Auth, Storage, and live GitHub delivery need credentialed integration checks.
+
+## Deploying to Vercel
+
+Import the repository into Vercel and add the variables from `.env.example` to the project settings. Set `APP_URL` to the production origin, apply migrations with `supabase db push`, and allowlist `/auth/confirm` in Supabase Auth. The app uses only standard Next.js server rendering and server actions, so no separate backend service is required. See [Deployment and acceptance checks](docs/deployment.md).
 
 ## Documentation
 

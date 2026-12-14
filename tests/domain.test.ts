@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHmac } from "node:crypto";
 import { issueKeys, parseEvents, verifySignature } from "../lib/github-events";
-import { assignmentStatus, descendantProgress } from "../lib/domain";
+import {
+  assignmentStatus,
+  descendantProgress,
+  projectKey,
+} from "../lib/domain";
 import type { Assignment, Issue, Submission } from "../lib/types";
 test("validates the signed raw webhook body and matches issue keys", () => {
   const body = Buffer.from('{"ref":"refs/heads/feature/JEA-42-retrieval"}');
@@ -64,4 +68,13 @@ test("submission remains submitted past the deadline until explicitly evaluated"
     ),
     "Submitted",
   );
+});
+
+test("generates valid project keys from names", () => {
+  assert.equal(projectKey("My Project"), "MYP");
+  assert.equal(projectKey("123 ideas"), "P12");
+  assert.equal(projectKey("A"), "AX");
+  assert.equal(projectKey("!!!"), "PRJ");
+  for (const name of ["My Project", "123 ideas", "A", "!!!", "x".repeat(50)])
+    assert.match(projectKey(name), /^[A-Z][A-Z0-9]{1,9}$/);
 });

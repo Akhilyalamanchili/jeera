@@ -10,7 +10,7 @@ const student = "10000000-0000-4000-8000-000000000003";
 const other = "10000000-0000-4000-8000-000000000004";
 const outsider = "10000000-0000-4000-8000-000000000005";
 
-test("migrations and RLS support the Super30 workflow", async (t) => {
+test("migrations and RLS support the JEERA workflow", async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(`
@@ -36,6 +36,10 @@ test("migrations and RLS support the Super30 workflow", async (t) => {
   };
   const scalar = async <T>(sql: string, params: unknown[] = []) =>
     (await db.query<{ result: T }>(sql, params)).rows[0]?.result;
+  assert.equal(
+    await scalar("select name result from workspaces where id=$1", [workspace]),
+    "Personal Workspace",
+  );
   for (const [index, user] of [
     mentor,
     lead,
@@ -110,6 +114,39 @@ test("migrations and RLS support the Super30 workflow", async (t) => {
     "insert into projects(workspace_id,team_id,key,name,lead_id) values($1,$2,'JEA','JEERA',$3) returning id result",
     [workspace, team, lead],
   );
+  await as(mentor);
+  assert.equal(
+    await scalar("select count(*)::int result from projects where id=$1", [
+      project,
+    ]),
+    1,
+  );
+  assert.equal(
+    await scalar("select manages_project($1) result", [project]),
+    true,
+  );
+  await assert.rejects(
+    db.query("select create_team($1,'Mentor Team','x','{}','{}',3,null,true)", [
+      workspace,
+    ]),
+    /Only students can create teams/,
+  );
+  await assert.rejects(
+    db.query("select team_request($1,$2,'request')", [team, mentor]),
+    /Only students can join teams/,
+  );
+  await assert.rejects(
+    db.query("select team_request($1,$2,'invitation')", [team, mentor]),
+    /Only students can join teams/,
+  );
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from team_members where user_id=$1",
+      [mentor],
+    ),
+    0,
+  );
+  await as(lead);
   const create = (
     kind: string,
     parent: string | null,
@@ -261,11 +298,11 @@ test("migrations and RLS support the Super30 workflow", async (t) => {
   await db.exec("reset role; set role service_role");
   await db.query("select link_github_repo($1,$2,$3)", [
     project,
-    JSON.stringify({ id: 7, account: "super30" }),
+    JSON.stringify({ id: 7, account: "acme" }),
     JSON.stringify({
       id: 9,
-      full_name: "super30/jeera",
-      html_url: "https://github.com/super30/jeera",
+      full_name: "acme/jeera",
+      html_url: "https://github.com/acme/jeera",
       private: true,
     }),
   ]);
@@ -275,7 +312,7 @@ test("migrations and RLS support the Super30 workflow", async (t) => {
       id: "2",
       title: "JEA-3 Add callback",
       actor: "student",
-      url: "https://github.com/super30/jeera/pull/2",
+      url: "https://github.com/acme/jeera/pull/2",
       state: "Open",
       date: "2026-12-14T00:00:00Z",
       keys: ["JEA-3"],
@@ -318,4 +355,145 @@ test("migrations and RLS support the Super30 workflow", async (t) => {
     await scalar("select count(*)::int result from assignment_submissions"),
     0,
   );
+
+  await as(other);
+  const personalProject = await scalar<string>(
+    "insert into projects(workspace_id,team_id,key,name,lead_id) values($1,null,'PER','Personal Project',$2) returning id result",
+    [workspace, other],
+  );
+  assert.equal(
+    await scalar("select can_project($1) result", [personalProject]),
+    true,
+  );
+  assert.equal(
+    await scalar("select manages_project($1) result", [personalProject]),
+    true,
+  );
+  const personalEpic = await scalar<string>(
+    "insert into issues(project_id,type,title) values($1,'epic','Personal epic') returning id result",
+    [personalProject],
+  );
+  const personalStory = await scalar<string>(
+    "insert into issues(project_id,type,parent_id,title) values($1,'story',$2,'Personal story') returning id result",
+    [personalProject, personalEpic],
+  );
+  const personalIssue = await scalar<string>(
+    "insert into issues(project_id,type,parent_id,title) values($1,'task',$2,'Personal todo') returning id result",
+    [personalProject, personalStory],
+  );
+  assert.ok(personalIssue);
+  await as(lead);
+  assert.equal(
+    await scalar("select count(*)::int result from projects where id=$1", [
+      personalProject,
+    ]),
+    0,
+  );
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from issues where project_id=$1",
+      [personalProject],
+    ),
+    0,
+  );
+  await as(mentor);
+  assert.equal(
+    await scalar("select can_project($1) result", [personalProject]),
+    false,
+  );
+  assert.equal(
+    await scalar("select manages_project($1) result", [personalProject]),
+    false,
+  );
+  assert.equal(
+    await scalar("select count(*)::int result from projects where id=$1", [
+      personalProject,
+    ]),
+    0,
+  );
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from issues where project_id=$1",
+      [personalProject],
+    ),
+    0,
+  );
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from activity_logs where project_id=$1",
+      [personalProject],
+    ),
+    0,
+  );
+  await db.exec("reset role");
+  await db.query(
+    "update workspace_members set active=false where workspace_id=$1",
+    [workspace],
+  );
+  const classWorkspace = await scalar<string>(
+    "insert into workspaces(name,slug,created_at) values('Class Workspace','class-workspace',now() - interval '1 day') returning id result",
+  );
+  const founder = "10000000-0000-4000-8000-000000000006";
+  const classmate = "10000000-0000-4000-8000-000000000008";
+  const unverified = "10000000-0000-4000-8000-000000000007";
+  await db.query("insert into auth.users values($1,$2,now(),$3)", [
+    founder,
+    "founder@example.com",
+    JSON.stringify({ full_name: "Founder" }),
+  ]);
+  await db.query("insert into auth.users values($1,$2,now(),$3)", [
+    classmate,
+    "classmate@example.com",
+    JSON.stringify({ full_name: "Classmate" }),
+  ]);
+  await db.query("insert into auth.users values($1,$2,null,$3)", [
+    unverified,
+    "unverified@example.com",
+    JSON.stringify({ full_name: "Unverified" }),
+  ]);
+  await as(founder);
+  assert.equal(
+    await scalar("select public.join_shared_workspace() result"),
+    classWorkspace,
+  );
+  assert.equal(
+    await scalar(
+      "select role result from workspace_members where workspace_id=$1 and user_id=$2",
+      [classWorkspace, founder],
+    ),
+    "student",
+  );
+  assert.equal(
+    await scalar("select full_name result from profiles where id=$1", [
+      founder,
+    ]),
+    "Founder",
+  );
+  await as(classmate);
+  assert.equal(
+    await scalar("select public.join_shared_workspace() result"),
+    classWorkspace,
+  );
+  assert.equal(
+    await scalar(
+      "select role result from workspace_members where workspace_id=$1 and user_id=$2",
+      [classWorkspace, classmate],
+    ),
+    "student",
+  );
+  await as(founder);
+  assert.equal(
+    await scalar("select public.join_shared_workspace() result"),
+    classWorkspace,
+  );
+  await db.exec("reset role");
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from workspace_members where workspace_id=$1",
+      [classWorkspace],
+    ),
+    2,
+  );
+  await as(unverified);
+  await assert.rejects(db.query("select public.join_shared_workspace()"));
 });

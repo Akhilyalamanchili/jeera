@@ -21,6 +21,7 @@ import {
   Timeline,
 } from "./presentation";
 import { ProjectForm } from "./projects";
+import { ProjectGrid } from "./project-grid";
 import { Button } from "./ui/button";
 
 function TeamFields({ team, max }: { team?: Team; max: number }) {
@@ -81,19 +82,33 @@ export async function Teams({
   management?: boolean;
 }) {
   const { client, user } = ctx;
-  const [teams, members, profiles, requests] = await Promise.all([
-    rows<Team>(
-      client.from("teams").select("*").eq("workspace_id", ctx.id).order("name"),
-    ),
-    rows<Member>(
-      client.from("team_members").select("*").eq("workspace_id", ctx.id),
-    ),
-    rows<Profile>(client.from("profiles").select("*").order("full_name")),
-    rows<RequestRow>(client.from("team_requests").select("*")),
-  ]);
+  const [teams, members, profiles, requests, studentMembers] =
+    await Promise.all([
+      rows<Team>(
+        client
+          .from("teams")
+          .select("*")
+          .eq("workspace_id", ctx.id)
+          .order("name"),
+      ),
+      rows<Member>(
+        client.from("team_members").select("*").eq("workspace_id", ctx.id),
+      ),
+      rows<Profile>(client.from("profiles").select("*").order("full_name")),
+      rows<RequestRow>(client.from("team_requests").select("*")),
+      rows<{ user_id: string }>(
+        client
+          .from("workspace_members")
+          .select("user_id")
+          .eq("workspace_id", ctx.id)
+          .eq("role", "student")
+          .eq("active", true),
+      ),
+    ]);
   const own = members.find((m) => m.user_id === user.id);
   const selected = id ?? (mine ? own?.team_id : undefined);
-  const create = (!own || ctx.mentor) && (
+  const studentIds = new Set(studentMembers.map((s) => s.user_id));
+  const create = !own && !ctx.mentor && (
     <Dialog title="Create a team" trigger="Create team">
       <ActionForm operation="team.create" label="Create team">
         <TeamFields max={ctx.settings.max_team_size} />
@@ -116,7 +131,9 @@ export async function Teams({
           description={
             mine
               ? "Manage your team membership and invitations."
-              : "Find a team that matches your interests and engineering skills."
+              : management
+                ? "Review teams, rosters, join requests, and capacity."
+                : "Find a team that matches your interests and engineering skills."
           }
           actions={create}
         />
@@ -272,7 +289,7 @@ export async function Teams({
                     <Select
                       label="New team lead"
                       name="user"
-                      blank="Select a member"
+                      blank="Select a student"
                       required
                       options={roster
                         .filter((m) => m.role === "member")
@@ -333,7 +350,7 @@ export async function Teams({
               <div className="list-line" key={m.user_id}>
                 <div className="person">
                   <Avatar person={p} />
-                  <strong>{p?.full_name || p?.username || "Member"}</strong>
+                  <strong>{p?.full_name || p?.username || "Student"}</strong>
                   <Badge>{m.role}</Badge>
                 </div>
                 {m.role === "member" && (manage || m.user_id === user.id) && (
@@ -405,7 +422,8 @@ export async function Teams({
                     .filter(
                       (p) =>
                         p.id !== user.id &&
-                        !members.some((m) => m.user_id === p.id),
+                        !members.some((m) => m.user_id === p.id) &&
+                        (!ctx.mentor || studentIds.has(p.id)),
                     )
                     .map((p) => ({
                       value: p.id,
@@ -448,47 +466,43 @@ function RequestButtons({ request: r }: { request: RequestRow }) {
   );
 }
 export async function ProjectsIndex({ ctx }: { ctx: Context }) {
-  const items = await rows<Project>(
+  const accessible = await rows<Project>(
     ctx.client
       .from("projects")
       .select("*")
       .eq("workspace_id", ctx.id)
       .order("name"),
   );
+  const items = ctx.mentor
+    ? accessible.filter(
+        (project) =>
+          project.team_id === null && project.lead_id === ctx.user.id,
+      )
+    : accessible;
   return (
     <>
       <PageHead
         title="Projects"
-        description="Browse the engineering projects you can access."
+        description={
+          ctx.mentor
+            ? "Your personal projects. Review team projects from Team Management."
+            : "Browse, organize, and reorder the engineering projects you can access."
+        }
         actions={
-          <Button asChild variant="outline">
-            <Link href="/my-team">Manage team projects</Link>
-          </Button>
+          <>
+            <Dialog title="Create personal project" trigger="New project">
+              <ProjectForm profiles={[]} />
+            </Dialog>
+            <Button asChild variant="outline">
+              <Link href={ctx.mentor ? "/mentor/teams" : "/my-team"}>
+                {ctx.mentor ? "Manage teams" : "Manage team projects"}
+              </Link>
+            </Button>
+          </>
         }
       />
       {items.length ? (
-        <div className="cards-grid">
-          {items.map((p) => (
-            <Panel key={p.id}>
-              <div className="team-card">
-                <div className="split">
-                  <span className="team-symbol">
-                    <FolderKanban size={21} />
-                  </span>
-                  <Badge>{p.status}</Badge>
-                </div>
-                <h2>
-                  <Link href={"/projects/" + p.id}>{p.name}</Link>
-                </h2>
-                <p>{p.description}</p>
-                <div className="split">
-                  <Badge tone="rose">{p.key}</Badge>
-                  <More href={"/projects/" + p.id}>Open project</More>
-                </div>
-              </div>
-            </Panel>
-          ))}
-        </div>
+        <ProjectGrid projects={items} scope={ctx.id + ":" + ctx.user.id} />
       ) : (
         <Panel>
           <Empty

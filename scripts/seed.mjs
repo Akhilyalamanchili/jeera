@@ -69,7 +69,7 @@ if (!team) {
     await lead.client.rpc("create_team", {
       w: workspace,
       n: "Platform Engineering",
-      d: "Infrastructure and developer tooling for Super30.",
+      d: "Infrastructure and developer tooling for the platform.",
       t: ["Platform", "Infrastructure"],
       s: ["TypeScript", "PostgreSQL"],
       c: 6,
@@ -110,7 +110,7 @@ if (!project) {
         team_id: team,
         key: "PLT",
         name: "Developer Platform",
-        description: "Build the Super30 engineering starter platform.",
+        description: "Build the engineering starter platform.",
         status: "Active",
         lead_id: lead.id,
       })
@@ -168,5 +168,5 @@ if (!assignments.length)
     }),
   );
 console.log(
-  "Seeded Super30. Sign in as mentor@example.test, lead@example.test, or student@example.test.",
+  "Seeded the JEERA demo workspace. Sign in as mentor@example.test, lead@example.test, or student@example.test.",
 );
