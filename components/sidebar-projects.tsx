@@ -29,7 +29,7 @@ import { useProjectOrder } from "./use-project-order";
 const views = [
   ["Overview", "", LayoutDashboard],
   ["Board", "/board", Columns3],
-  ["Epics", "/epics", Layers3],
+  ["Hierarchy", "/hierarchy", Layers3],
   ["Sprints", "/sprints", CalendarDays],
   ["Activity", "/activity", Activity],
   ["GitHub", "/github", GitBranch],

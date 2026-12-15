@@ -473,19 +473,14 @@ export async function ProjectsIndex({ ctx }: { ctx: Context }) {
       .eq("workspace_id", ctx.id)
       .order("name"),
   );
-  const items = ctx.mentor
-    ? accessible.filter(
-        (project) =>
-          project.team_id === null && project.lead_id === ctx.user.id,
-      )
-    : accessible;
+  const items = accessible;
   return (
     <>
       <PageHead
         title="Projects"
         description={
           ctx.mentor
-            ? "Your personal projects. Review team projects from Team Management."
+            ? "Team projects and your personal projects in one place."
             : "Browse, organize, and reorder the engineering projects you can access."
         }
         actions={

@@ -1406,8 +1406,7 @@ kbd {
 
 .more:hover,
 .table-scroll a:hover,
-.list-line a:hover,
-.tree a:hover {
+.list-line a:hover {
   text-decoration: underline;
 }
 
@@ -1695,67 +1694,435 @@ tbody tr:hover td {
   color: var(--ws, var(--brand));
 }
 
-.tree,
-.tree ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.tree ul {
-  margin-left: 20px;
-  border-left: 1px solid var(--line);
-}
-
-.tree summary,
-.tree-leaf {
+.hierarchy {
   display: flex;
-  gap: 9px;
-  align-items: center;
-  min-height: 41px;
-  border-bottom: 1px solid #f2f3f6;
-  padding: 7px 10px;
+  flex-direction: column;
 }
 
-.tree summary::before,
-.tree-leaf::before {
-  content: "›";
-  width: 12px;
-  flex: none;
+.hierarchy-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(220px, 1.6fr);
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #fcfcfe, #fff);
+}
+
+.hierarchy-stat {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #eef0f4;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.hierarchy-stat strong {
+  display: block;
+  font-size: 18px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.hierarchy-stat small {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--muted);
 }
 
-.tree details[open] > summary::before {
+.hierarchy-overall {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid #eef0f4;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.hierarchy-overall-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 650;
+  color: #4a4b53;
+}
+
+.hierarchy-overall-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hierarchy-overall-head strong {
+  font-size: 13px;
+}
+
+.hierarchy-overall .meter {
+  margin: 0;
+  height: 5px;
+}
+
+.hierarchy-overall small {
+  font-size: 10px;
+}
+
+.hierarchy-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.hierarchy-search {
+  flex: 1 1 220px;
+  min-width: 190px;
+  max-width: 340px;
+}
+
+.hierarchy-search > svg {
+  top: 10px;
+}
+
+.hierarchy-search input {
+  padding-right: 32px;
+}
+
+.hierarchy-clear {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.hierarchy-clear:hover {
+  background: #f1f2f5;
+  color: var(--ink);
+}
+
+.hierarchy-select {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 130px;
+  max-width: 190px;
+}
+
+.hierarchy-count {
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.hierarchy-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hierarchy-action {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.hierarchy-tree,
+.hierarchy-children {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hierarchy-tree {
+  padding: 12px;
+}
+
+.hierarchy-children {
+  position: relative;
+  margin: 5px 0 2px 20px;
+  padding-left: 16px;
+  border-left: 1.5px solid #e2e5ee;
+}
+
+.hierarchy-node {
+  position: relative;
+}
+
+.hierarchy-children > .hierarchy-node::before {
+  content: "";
+  position: absolute;
+  top: 24px;
+  left: -16px;
+  width: 16px;
+  height: 1.5px;
+  background: #e2e5ee;
+}
+
+.hierarchy-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 7px 10px;
+  border: 1px solid #eef0f4;
+  border-radius: 9px;
+  background: #fff;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    background 0.15s;
+}
+
+.hierarchy-row:hover {
+  border-color: #dcdfe8;
+  background: #fefeff;
+  box-shadow: 0 1px 4px rgba(18, 21, 31, 0.06);
+}
+
+.hierarchy-node.type-epic > .hierarchy-row {
+  border-left: 3px solid var(--brand);
+}
+
+.hierarchy-node.type-story > .hierarchy-row {
+  border-left: 3px solid #2f9a6d;
+}
+
+.hierarchy-node.type-task > .hierarchy-row {
+  border-left: 3px solid #3d6fc4;
+}
+
+.hierarchy-node.type-subtask > .hierarchy-row {
+  border-left: 3px solid #b9bcc8;
+}
+
+.hierarchy-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #858690;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.hierarchy-toggle svg {
+  transition: transform 0.15s;
+}
+
+.hierarchy-toggle.open svg {
   transform: rotate(90deg);
 }
 
-.tree-leaf::before {
+.hierarchy-toggle:hover {
+  background: #f1f2f5;
+  color: var(--ink);
+}
+
+.hierarchy-toggle.spacer {
   visibility: hidden;
 }
 
-.tree summary small,
-.tree-leaf small {
-  font-weight: 600;
+.hierarchy-title {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
 }
 
-.tree summary .badge,
-.tree-leaf .badge {
-  margin-left: auto;
+.hierarchy-title a {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  font-weight: 620;
+  color: var(--ink);
 }
 
-.tree-progress {
+.hierarchy-title a:hover {
+  color: var(--ws-ink, var(--brand-dark));
+  text-decoration: underline;
+}
+
+.hierarchy-title small {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: #7a7b84;
+}
+
+.hierarchy-title a span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hierarchy-sub {
   display: flex;
   align-items: center;
   gap: 4px;
-  width: 78px;
-  flex: none;
-  font-size: 11px;
-  color: var(--muted);
+  flex-wrap: wrap;
 }
 
-.tree-progress .meter {
+.hierarchy-sub .badge {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+.hierarchy-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  flex: none;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.hierarchy-meta .badge {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+.hierarchy-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  width: 82px;
+}
+
+.hierarchy-progress .meter {
   flex: 1;
+  height: 5px;
   margin: 0;
+}
+
+.hierarchy-progress small {
+  width: 30px;
+  text-align: right;
+  font-size: 10px;
+  font-weight: 650;
+  color: #55565f;
+}
+
+.hierarchy-child-count {
+  white-space: nowrap;
+}
+
+.hierarchy-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.hierarchy-meta .avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 9px;
+}
+
+.hierarchy-unassigned {
+  background: #f1f2f5;
+  color: #a3a4ad;
+}
+
+@media (max-width: 960px) {
+  .hierarchy-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .hierarchy-overall {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  .hierarchy-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 10px 12px;
+  }
+
+  .hierarchy-toolbar {
+    padding: 10px 12px;
+  }
+
+  .hierarchy-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .hierarchy-toolbar-actions {
+    margin-left: 0;
+  }
+
+  .hierarchy-tree {
+    padding: 8px;
+  }
+
+  .hierarchy-children {
+    margin-left: 10px;
+    padding-left: 12px;
+  }
+
+  .hierarchy-children > .hierarchy-node::before {
+    left: -12px;
+    width: 12px;
+  }
+
+  .hierarchy-row {
+    flex-wrap: wrap;
+  }
+
+  .hierarchy-meta {
+    width: 100%;
+    margin-left: 32px;
+    justify-content: flex-start;
+  }
+
+  .hierarchy-meta .priority-chip,
+  .hierarchy-meta .avatar,
+  .hierarchy-child-count,
+  .hierarchy-progress {
+    display: none;
+  }
+
+  .hierarchy-title a span {
+    white-space: normal;
+  }
 }
 
 .type-icon {
@@ -1797,11 +2164,12 @@ tbody tr:hover td {
 .board {
   width: 100%;
   min-width: 0;
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(6, minmax(205px, 1fr));
   gap: 12px;
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: visible;
   padding: 2px 2px 8px;
   min-height: 340px;
   overscroll-behavior-x: contain;
@@ -3926,9 +4294,6 @@ select[multiple] {
   .feature-grid {
     grid-template-columns: 1fr;
     gap: 12px;
-  }
-  .tree-progress {
-    display: none;
   }
   .connect-banner {
     flex-wrap: wrap;

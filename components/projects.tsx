@@ -13,7 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { rows, type Context } from "@/lib/supabase";
-import { descendantProgress, displayDate } from "@/lib/domain";
+import { displayDate } from "@/lib/domain";
 import {
   issueTypes,
   projectStatuses,
@@ -36,9 +36,9 @@ import {
   Table,
   Timeline,
 } from "./presentation";
-import { Button } from "./ui/button";
 import { Board } from "./board";
 import { IssueForm } from "./issue-form";
+import { IssueHierarchy } from "./hierarchy";
 import { GitHubProject } from "./github-project";
 
 type ProjectMember = { user_id: string };
@@ -237,59 +237,10 @@ function IssueTable({
     <Empty title="No matching issues" icon={SquareCheck} />
   );
 }
-function Tree({ items, all }: { items: Issue[]; all: Issue[] }) {
-  function render(i: Issue) {
-    const children = items.filter((v) => v.parent_id === i.id);
-    const row = (
-      <>
-        <span className={"type-icon " + i.type}>
-          {i.type === "epic" ? (
-            <Layers3 size={15} />
-          ) : i.type === "story" ? (
-            <GitBranch size={15} />
-          ) : (
-            <SquareCheck size={15} />
-          )}
-        </span>
-        <Link href={"/issues/" + i.id}>
-          <small>{i.issue_key}</small> {i.title}
-        </Link>
-        <Badge>{i.status}</Badge>
-        {(i.type === "epic" || i.type === "story") && (
-          <span className="tree-progress">
-            <Meter value={descendantProgress(i, all)} />
-            {descendantProgress(i, all)}%
-          </span>
-        )}
-      </>
-    );
-    return children.length ? (
-      <li key={i.id}>
-        <details open={i.type === "epic"}>
-          <summary>{row}</summary>
-          <ul>{children.map(render)}</ul>
-        </details>
-      </li>
-    ) : (
-      <li className="tree-leaf" key={i.id}>
-        {row}
-      </li>
-    );
-  }
-  return items.length ? (
-    <ul className="tree">
-      {items
-        .filter((i) => !items.some((p) => p.id === i.parent_id))
-        .map(render)}
-    </ul>
-  ) : (
-    <Empty title="No issues yet" icon={Layers3} />
-  );
-}
 const tabs = [
   "Overview",
   "Board",
-  "Epics",
+  "Hierarchy",
   "Sprints",
   "Activity",
   "GitHub",
@@ -298,7 +249,7 @@ const tabs = [
 const tabIcons: Record<string, LucideIcon> = {
   Overview: LayoutDashboard,
   Board: Columns3,
-  Epics: Layers3,
+  Hierarchy: Layers3,
   Sprints: CalendarDays,
   Activity: ActivityIcon,
   GitHub: GitBranch,
@@ -333,10 +284,10 @@ export async function ProjectPage({
     </Dialog>
   );
   const tasks = issues.filter((i) => i.type === "task" || i.type === "subtask");
-  const show = filter ? issues.filter((i) => i.type === filter) : issues;
   const lead = profiles.find((profile) => profile.id === project.lead_id);
   if (tab === "backlog" || tab === "list")
     redirect("/projects/" + id + "/board");
+  if (tab === "epics") redirect("/projects/" + id + "/hierarchy");
   if (
     !tabs.some((t) => t.toLowerCase() === tab) ||
     (tab === "settings" && !manage)
@@ -391,21 +342,19 @@ export async function ProjectPage({
           create={create}
         />
       )}
-      {tab === "epics" && (
+      {tab === "hierarchy" && (
         <>
-          <form className="filter-bar" method="get">
-            <Select
-              label="Issue type"
-              name="type"
-              options={issueTypes}
-              blank="All issue types"
-              value={filter}
+          <PageHead
+            title="Issue hierarchy"
+            description="Follow epics into stories, tasks, and subtasks with live progress and status."
+            actions={create}
+          />
+          <Panel>
+            <IssueHierarchy
+              issues={issues}
+              profiles={profiles}
+              initialType={filter}
             />
-            <Button variant="outline">Filter</Button>
-            <div className="push-right">{create}</div>
-          </form>
-          <Panel title="Issue hierarchy">
-            <Tree items={show} all={issues} />
           </Panel>
         </>
       )}
@@ -443,7 +392,7 @@ export async function ProjectPage({
             <Milestones ctx={ctx} id={id} manage={manage} />
           </div>
           <Panel title="Issue hierarchy" action={create}>
-            <Tree items={issues} all={issues} />
+            <IssueHierarchy issues={issues} profiles={profiles} compact />
           </Panel>
         </>
       )}
@@ -748,7 +697,9 @@ export async function IssuePage({ ctx, id }: { ctx: Context; id: string }) {
   return (
     <>
       <nav className="issue-crumbs" aria-label="Issue hierarchy">
-        <Link href={"/projects/" + project.id + "/epics"}>{project.name}</Link>
+        <Link href={"/projects/" + project.id + "/hierarchy"}>
+          {project.name}
+        </Link>
         {chain.map((i) => (
           <Link href={"/issues/" + i.id} key={i.id}>
             {i.issue_key}

@@ -53,8 +53,7 @@ export default async function Layout({
     ctx?.mentor
       ? accessibleProjects.filter(
           (project) =>
-            (project.team_id === null && project.lead_id === ctx.user.id) ||
-            (project.team_id !== null && leadTeams.has(project.team_id)),
+            project.team_id !== null || project.lead_id === ctx.user.id,
         )
       : accessibleProjects
   ).map((project) => ({
