@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { assignmentData } from "@/lib/assignment-data";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -14,19 +16,8 @@ import {
   Settings2,
 } from "lucide-react";
 import type { Context } from "@/lib/supabase";
-import { rows } from "@/lib/supabase";
-import type {
-  Activity,
-  Announcement,
-  Assignment,
-  Evaluation,
-  Issue,
-  Profile,
-  Project,
-  Submission,
-  Target,
-  Team,
-} from "@/lib/types";
+import { rows, workspaceProjects } from "@/lib/supabase";
+import type { Activity, Announcement, Issue, Profile, Team } from "@/lib/types";
 import { assignmentStatus, displayDate } from "@/lib/domain";
 import {
   Badge,
@@ -73,190 +64,68 @@ function Stats({
     </div>
   );
 }
-export async function Dashboard({
-  ctx,
-  mode = "dashboard",
-  query = {},
-  student,
+async function loadBoard(ctx: Context) {
+  const { client } = ctx;
+  const [projects, issues, profiles] = await Promise.all([
+    workspaceProjects(ctx),
+    rows<Issue>(
+      client
+        .from("issues")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(10000),
+    ),
+    rows<Profile>(
+      client
+        .from("profiles")
+        .select("id,full_name,username,avatar_url")
+        .order("full_name"),
+    ),
+  ]);
+  return { projects, issues, profiles };
+}
+
+type BoardData = ReturnType<typeof loadBoard>;
+
+async function WorkspaceBoard({
+  data,
+  project,
+  userId,
 }: {
+  data: BoardData;
+  project: string;
+  userId: string;
+}) {
+  const { projects, issues, profiles } = await data;
+  const ids = new Set(projects.map((p) => p.id));
+  return (
+    <Board
+      issues={issues.filter(
+        (i) => ids.has(i.project_id) && (!project || i.project_id === project),
+      )}
+      profiles={profiles}
+      manage={false}
+      userId={userId}
+      create={null}
+    />
+  );
+}
+
+type DashboardProps = {
   ctx: Context | null;
   mode?: string;
   query?: Query;
   student?: { id: string; name: string; teamId?: string };
-}) {
+};
+
+export function Dashboard(props: DashboardProps) {
+  const { ctx, mode = "dashboard", query = {}, student } = props;
+  const boardView = mode === "dashboard";
   const mentor = mode === "mentor" || mode === "analytics";
   const progress = mode === "tasks";
   const name = ctx?.profile?.full_name?.split(" ")[0];
-  const client = ctx?.client;
-  const subject = student?.id ?? ctx?.user.id;
-  const relevantActivity =
-    client && ctx
-      ? client.from("activity_logs").select("*").eq("workspace_id", ctx.id)
-      : null;
-  if (relevantActivity && subject && !mentor)
-    relevantActivity.or("actor_id.eq." + subject + ",subject_id.eq." + subject);
+  const data = ctx ? loadBoard(ctx) : null;
   const project = typeof query.project === "string" ? query.project : "";
-  const from = typeof query.from === "string" ? query.from : "";
-  const to = typeof query.to === "string" ? query.to : "";
-  const values = client
-    ? await Promise.all([
-        rows<Project>(
-          client
-            .from("projects")
-            .select("*")
-            .eq("workspace_id", ctx.id)
-            .order("created_at", { ascending: false }),
-        ),
-        rows<Issue>(
-          client
-            .from("issues")
-            .select("*")
-            .order("created_at", { ascending: false })
-            .limit(10000),
-        ),
-        rows<Profile>(client.from("profiles").select("*").order("full_name")),
-        rows<Activity>(
-          relevantActivity!
-            .order("created_at", { ascending: false })
-            .limit(progress ? 100 : 12),
-        ),
-        rows<Assignment>(
-          client
-            .from("assignments")
-            .select("*")
-            .eq("workspace_id", ctx.id)
-            .order("deadline"),
-        ),
-        rows<Announcement>(
-          client
-            .from("announcements")
-            .select("*")
-            .eq("workspace_id", ctx.id)
-            .order("created_at", { ascending: false })
-            .limit(5),
-        ),
-        rows<Target>(
-          client.from("assignment_targets").select("*").limit(10000),
-        ),
-        rows<Submission>(
-          client
-            .from("assignment_submissions")
-            .select("*")
-            .order("version", { ascending: false })
-            .limit(10000),
-        ),
-        rows<Evaluation>(
-          client
-            .from("assignment_evaluations")
-            .select("*")
-            .order("created_at", { ascending: false })
-            .limit(10000),
-        ),
-        mentor
-          ? rows<Team>(
-              client.from("teams").select("*").eq("workspace_id", ctx.id),
-            )
-          : Promise.resolve([]),
-        mentor
-          ? client
-              .from("workspace_members")
-              .select("user_id", { count: "exact", head: true })
-              .eq("workspace_id", ctx.id)
-              .eq("active", true)
-              .eq("role", "student")
-          : Promise.resolve({ count: 0 }),
-      ])
-    : null;
-  const [
-    rawProjects,
-    allIssues,
-    profiles,
-    activity,
-    allAssignments,
-    announcements,
-    targets,
-    submissions,
-    evaluations,
-    teams,
-    memberCount,
-  ] = values ?? [[], [], [], [], [], [], [], [], [], [], { count: 0 }];
-  const projects = ctx?.mentor
-    ? rawProjects.filter((p) => p.team_id !== null)
-    : rawProjects;
-  const studentTargets = student
-    ? targets.filter(
-        (t) =>
-          t.user_id === student.id ||
-          (student.teamId && t.team_id === student.teamId),
-      )
-    : targets;
-  const assignments = student
-    ? allAssignments.filter(
-        (a) =>
-          studentTargets.some((t) => t.assignment_id === a.id) &&
-          a.published_at,
-      )
-    : allAssignments;
-  const projectIds = new Set(projects.map((p) => p.id));
-  const inRange = (date: string) =>
-    (!from || date.slice(0, 10) >= from) && (!to || date.slice(0, 10) <= to);
-  const scoped = allIssues.filter(
-    (i) =>
-      projectIds.has(i.project_id) &&
-      (!project || i.project_id === project) &&
-      (mentor || i.assignee_id === subject) &&
-      (!progress || inRange(i.completed_at || i.created_at)),
-  );
-  const boardIssues = allIssues.filter(
-    (i) =>
-      projectIds.has(i.project_id) && (!project || i.project_id === project),
-  );
-  const tasks = scoped.filter(work);
-  const done = tasks.filter((i) => i.status === "Done");
-  const active = tasks.filter((i) => i.status === "In Progress");
-  const overdue = tasks.filter(
-    (i) => i.status !== "Done" && i.due_on && i.due_on < today(),
-  );
-  const blocked = tasks.filter((i) => i.status === "Blocked");
-  const deadlines = tasks
-    .filter((i) => i.status !== "Done" && i.due_on)
-    .sort((a, b) => (a.due_on ?? "").localeCompare(b.due_on ?? ""));
-  const submissionByTarget = new Map(
-    [...submissions].reverse().map((s) => [s.target_id, s]),
-  );
-  const evaluationBySubmission = new Map(
-    [...evaluations].reverse().map((e) => [e.submission_id, e]),
-  );
-  const targetInfo = studentTargets
-    .filter((t) => assignments.some((a) => a.id === t.assignment_id))
-    .map((t) => {
-      const submission = submissionByTarget.get(t.id);
-      const evaluation = submission
-        ? evaluationBySubmission.get(submission.id)
-        : undefined;
-      return { target: t, submission, evaluation };
-    });
-  const pending = targetInfo.filter(
-    (v) =>
-      v.submission && (!v.evaluation || v.evaluation.status === "Under Review"),
-  ).length;
-  const completedAssignments = targetInfo.filter(
-    (v) => v.evaluation?.status === "Evaluated",
-  ).length;
-  const visibleActivity = activity.filter(
-    (a) =>
-      (mentor || a.actor_id === subject || a.subject_id === subject) &&
-      (!project || a.project_id === project) &&
-      (!progress || inRange(a.created_at)),
-  );
-  const stat = (
-    label: string,
-    value: number,
-    icon: typeof ListTodo,
-    tone: string,
-    foot: string,
-  ) => ({ label, value: ctx ? value : "—", icon, tone, foot });
-  const boardView = mode === "dashboard";
   return (
     <>
       <PageHead
@@ -340,15 +209,165 @@ export async function Dashboard({
           <More href="/login">Sign in</More>
         </section>
       )}
-      {boardView && ctx && (
-        <Board
-          issues={boardIssues}
-          profiles={profiles}
-          manage={false}
-          userId={ctx.user.id}
-          create={null}
-        />
+
+      {boardView && ctx && data && (
+        <Suspense fallback={<p role="status">Loading board…</p>}>
+          <WorkspaceBoard data={data} project={project} userId={ctx.user.id} />
+        </Suspense>
       )}
+      <Suspense fallback={<p role="status">Loading workspace details…</p>}>
+        <DashboardDetails {...props} data={data} />
+      </Suspense>
+    </>
+  );
+}
+
+async function DashboardDetails({
+  ctx,
+  mode = "dashboard",
+  query = {},
+  student,
+  data,
+}: DashboardProps & { data: BoardData | null }) {
+  const mentor = mode === "mentor" || mode === "analytics";
+  const progress = mode === "tasks";
+  const client = ctx?.client;
+  const subject = student?.id ?? ctx?.user.id;
+  const relevantActivity =
+    client && ctx
+      ? client.from("activity_logs").select("*").eq("workspace_id", ctx.id)
+      : null;
+  if (relevantActivity && subject && !mentor)
+    relevantActivity.or("actor_id.eq." + subject + ",subject_id.eq." + subject);
+  const project = typeof query.project === "string" ? query.project : "";
+  const from = typeof query.from === "string" ? query.from : "";
+  const to = typeof query.to === "string" ? query.to : "";
+  const values = client
+    ? await Promise.all([
+        data,
+        rows<Activity>(
+          relevantActivity!
+            .order("created_at", { ascending: false })
+            .limit(progress ? 100 : 12),
+        ),
+        assignmentData(ctx),
+        rows<Announcement>(
+          client
+            .from("announcements")
+            .select("*")
+            .eq("workspace_id", ctx.id)
+            .order("created_at", { ascending: false })
+            .limit(5),
+        ),
+        mentor
+          ? rows<Team>(
+              client.from("teams").select("*").eq("workspace_id", ctx.id),
+            )
+          : Promise.resolve([]),
+        mentor
+          ? client
+              .from("workspace_members")
+              .select("user_id", { count: "exact", head: true })
+              .eq("workspace_id", ctx.id)
+              .eq("active", true)
+              .eq("role", "student")
+          : Promise.resolve({ count: 0 }),
+      ])
+    : null;
+  const [board, activity, history, announcements, teams, memberCount] =
+    values ?? [null, [], null, [], [], { count: 0 }];
+  const rawProjects = [...(board?.projects ?? [])].sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
+  const allIssues = board?.issues ?? [];
+  const profiles = board?.profiles ?? [];
+  const {
+    assignments: allAssignments,
+    targets,
+    submissions,
+    evaluations,
+  } = history ?? {
+    assignments: [],
+    targets: [],
+    submissions: [],
+    evaluations: [],
+  };
+  const projects = ctx?.mentor
+    ? rawProjects.filter((p) => p.team_id !== null)
+    : rawProjects;
+  const studentTargets = student
+    ? targets.filter(
+        (t) =>
+          t.user_id === student.id ||
+          (student.teamId && t.team_id === student.teamId),
+      )
+    : targets;
+  const assignments = student
+    ? allAssignments.filter(
+        (a) =>
+          studentTargets.some((t) => t.assignment_id === a.id) &&
+          a.published_at,
+      )
+    : allAssignments;
+  const projectIds = new Set(projects.map((p) => p.id));
+  const inRange = (date: string) =>
+    (!from || date.slice(0, 10) >= from) && (!to || date.slice(0, 10) <= to);
+  const scoped = allIssues.filter(
+    (i) =>
+      projectIds.has(i.project_id) &&
+      (!project || i.project_id === project) &&
+      (mentor || i.assignee_id === subject) &&
+      (!progress || inRange(i.completed_at || i.created_at)),
+  );
+  const tasks = scoped.filter(work);
+  const done = tasks.filter((i) => i.status === "Done");
+  const active = tasks.filter((i) => i.status === "In Progress");
+  const overdue = tasks.filter(
+    (i) => i.status !== "Done" && i.due_on && i.due_on < today(),
+  );
+  const blocked = tasks.filter((i) => i.status === "Blocked");
+  const deadlines = tasks
+    .filter((i) => i.status !== "Done" && i.due_on)
+    .sort((a, b) => (a.due_on ?? "").localeCompare(b.due_on ?? ""));
+  const submissionByTarget = new Map(
+    [...submissions].reverse().map((s) => [s.target_id, s]),
+  );
+  const evaluationBySubmission = new Map(
+    [...evaluations].reverse().map((e) => [e.submission_id, e]),
+  );
+  const assignmentIds = new Set(assignments.map((a) => a.id));
+  const targetInfo = studentTargets
+    .filter((t) => assignmentIds.has(t.assignment_id))
+    .map((t) => {
+      const submission = submissionByTarget.get(t.id);
+      const evaluation = submission
+        ? evaluationBySubmission.get(submission.id)
+        : undefined;
+      return { target: t, submission, evaluation };
+    });
+  const pending = targetInfo.filter(
+    (v) =>
+      v.submission && (!v.evaluation || v.evaluation.status === "Under Review"),
+  ).length;
+  const completedAssignments = targetInfo.filter(
+    (v) => v.evaluation?.status === "Evaluated",
+  ).length;
+  const visibleActivity = activity.filter(
+    (a) =>
+      (mentor || a.actor_id === subject || a.subject_id === subject) &&
+      (!project || a.project_id === project) &&
+      (!progress || inRange(a.created_at)),
+  );
+  const stat = (
+    label: string,
+    value: number,
+    icon: typeof ListTodo,
+    tone: string,
+    foot: string,
+  ) => ({ label, value: ctx ? value : "—", icon, tone, foot });
+  const boardView = mode === "dashboard";
+  return (
+    <>
       {progress && (
         <form className="filter-bar" method="get">
           {student && <input type="hidden" name="member" value={student.id} />}

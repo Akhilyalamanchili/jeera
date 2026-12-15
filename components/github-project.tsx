@@ -24,35 +24,38 @@ type Event = {
   state: string | null;
   occurred_at: string;
 };
-export async function GitHubProject({
-  ctx,
+export function githubData(ctx: Context, id: string) {
+  return Promise.all([
+    rows<Repo>(
+      ctx.client
+        .from("github_repositories")
+        .select("id,full_name,html_url,active")
+        .eq("project_id", id),
+    ),
+    rows<Event>(
+      ctx.client
+        .from("github_activity")
+        .select("*,github_repositories!inner(project_id)")
+        .eq("github_repositories.project_id", id)
+        .order("occurred_at", { ascending: false })
+        .limit(200),
+    ),
+  ]);
+}
+
+export function GitHubProject({
+  data: [repos, events],
   id,
   manage,
   notice,
 }: {
-  ctx: Context;
+  data: [Repo[], Event[]];
   id: string;
   manage: boolean;
   notice?: string;
 }) {
   const config = githubConfig();
   const appConfig = githubAppConfig();
-  const repos = await rows<Repo>(
-    ctx.client.from("github_repositories").select("*").eq("project_id", id),
-  );
-  const events = repos.length
-    ? await rows<Event>(
-        ctx.client
-          .from("github_activity")
-          .select("*")
-          .in(
-            "repository_id",
-            repos.map((r) => r.id),
-          )
-          .order("occurred_at", { ascending: false })
-          .limit(200),
-      )
-    : [];
   return (
     <>
       <Panel

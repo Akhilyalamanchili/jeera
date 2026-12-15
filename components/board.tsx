@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
   ArrowDown,
@@ -68,7 +67,6 @@ export function Board({
   userId: string;
   create: React.ReactNode;
 }) {
-  const router = useRouter();
   const [search, setSearch] = useState("");
   const [assignee, setAssignee] = useState("");
   const [priority, setPriority] = useState("");
@@ -158,7 +156,6 @@ export function Board({
       try {
         const result = await mutate({}, form);
         setMessage(result.error || "Issue moved.");
-        router.refresh();
       } catch {
         setMessage("Could not move this issue. Try again.");
       } finally {

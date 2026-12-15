@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { configured, supabaseUrl, supabaseKey } from "./config";
+import type { Profile, Project } from "./types";
 
 export async function db() {
   if (!supabaseUrl || !supabaseKey) throw Error("Supabase is not configured");
@@ -31,14 +32,24 @@ export function service() {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
-export const session = cache(async () => {
+const verifiedSession = cache(async () => {
   if (!configured) return null;
   const client = await db();
-  const {
-    data: { user },
-  } = await client.auth.getUser();
-  return user;
+  const { data, error } = await client.auth.getClaims();
+  const claims = data?.claims;
+  if (error || typeof claims?.sub !== "string") return null;
+  return {
+    client,
+    user: { id: claims.sub, email: claims.email },
+  };
 });
+
+export async function session() {
+  return (await verifiedSession())?.user ?? null;
+}
+
+const membershipFields =
+  "workspace_id,role,workspaces(name,max_team_size,story_points),profile:profiles(*)";
 const workspaceError = (message: string): never => {
   throw Error(
     /schema cache|does not exist/i.test(message)
@@ -48,14 +59,12 @@ const workspaceError = (message: string): never => {
 };
 export const workspace = cache(async () => {
   if (!configured) return null;
-  const client = await db();
-  const {
-    data: { user },
-  } = await client.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await verifiedSession();
+  if (!auth) redirect("/login");
+  const { client, user } = auth;
   let result = await client
     .from("workspace_members")
-    .select("workspace_id,role,workspaces(name,max_team_size,story_points)")
+    .select(membershipFields)
     .eq("user_id", user.id)
     .eq("active", true)
     .order("created_at")
@@ -67,7 +76,7 @@ export const workspace = cache(async () => {
     // lookup distinct so Next cannot reuse the earlier empty response.
     result = await client
       .from("workspace_members")
-      .select("workspace_id,role,workspaces(name,max_team_size,story_points)")
+      .select(membershipFields)
       .eq("user_id", user.id)
       .eq("active", true)
       .eq("role", "student")
@@ -88,7 +97,7 @@ export const workspace = cache(async () => {
     if (joined.error) workspaceError(joined.error.message);
     result = await client
       .from("workspace_members")
-      .select("workspace_id,role,workspaces(name,max_team_size,story_points)")
+      .select(membershipFields)
       .eq("workspace_id", joined.data as string)
       .eq("user_id", user.id)
       .eq("active", true)
@@ -96,15 +105,10 @@ export const workspace = cache(async () => {
   }
   if (result.error) workspaceError(result.error.message);
   if (!result.data) throw Error("Unable to join the workspace");
-  const { data: profile } = await client
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .single();
   return {
     client,
     user,
-    profile: profile as import("./types").Profile | null,
+    profile: result.data.profile as unknown as Profile | null,
     id: result.data.workspace_id as string,
     role: result.data.role as string,
     mentor: result.data.role !== "student",
@@ -123,3 +127,14 @@ export async function rows<T>(
   if (error) throw Error(error.message);
   return (data ?? []) as T[];
 }
+
+// Deduplicate the sidebar and page query only within this authenticated render.
+export const workspaceProjects = cache((ctx: Context) =>
+  rows<Project & { created_at: string }>(
+    ctx.client
+      .from("projects")
+      .select("*")
+      .eq("workspace_id", ctx.id)
+      .order("name"),
+  ),
+);
