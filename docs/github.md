@@ -12,4 +12,6 @@ Send a commit or pull request containing a project issue key such as `JEA-42` in
 
 Callback URL: `https://YOUR_DOMAIN/api/github/callback` · Webhook URL: `https://YOUR_DOMAIN/api/github/webhook`
 
+Deployment note: in Vercel, set `APP_URL` to the production origin (for example `https://jeera.vercel.app`), then register that exact origin’s callback and webhook URLs in GitHub App settings. If `APP_URL` is omitted on Vercel, JEERA falls back to `VERCEL_PROJECT_PRODUCTION_URL`.
+
 [GitHub App user authorization](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) · [GitHub App JWT authentication](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)
