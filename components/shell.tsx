@@ -27,6 +27,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Brand } from "./brand";
+import { WorkspaceLink } from "./workspace-link";
 import { SidebarProjects } from "./sidebar-projects";
 import { parseBoolean, usePersistentState } from "./use-persistent-state";
 import { initial } from "@/lib/domain";
@@ -149,8 +150,9 @@ export function Shell({
         : "Profile");
   function links(items: NavItem[]) {
     return items.map(([label, href, Icon]) => (
-      <Link
+      <WorkspaceLink
         key={href}
+        prefetch={href === "/my-tasks" && path !== href ? true : null}
         href={href}
         title={label}
         onClick={() => setMenu(false)}
@@ -159,7 +161,7 @@ export function Shell({
       >
         <Icon size={17} />
         <span>{label}</span>
-      </Link>
+      </WorkspaceLink>
     ));
   }
   return (

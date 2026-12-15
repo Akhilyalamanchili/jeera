@@ -1,6 +1,5 @@
 import { Shell } from "@/components/shell";
-import { rows, workspace } from "@/lib/supabase";
-import type { Project } from "@/lib/types";
+import { rows, workspace, workspaceProjects } from "@/lib/supabase";
 
 export const fetchCache = "force-no-store";
 
@@ -10,7 +9,7 @@ export default async function Layout({
   children: React.ReactNode;
 }) {
   const ctx = await workspace();
-  const data = ctx
+  const [notifications, accessibleProjects, memberships] = ctx
     ? await Promise.all([
         ctx.client
           .from("notifications")
@@ -18,37 +17,27 @@ export default async function Layout({
           .eq("workspace_id", ctx.id)
           .eq("user_id", ctx.user.id)
           .is("read_at", null),
-        rows<Project>(
+        workspaceProjects(ctx),
+        rows<{
+          team_id: string;
+          role: string;
+          teams: { name: string } | null;
+        }>(
           ctx.client
-            .from("projects")
-            .select("*")
+            .from("team_members")
+            .select("team_id,role,teams(name)")
             .eq("workspace_id", ctx.id)
-            .order("name"),
+            .eq("user_id", ctx.user.id),
         ),
       ])
-    : null;
-  let teams: { id: string; name: string }[] = [];
-  const leadTeams = new Set<string>();
-  if (ctx) {
-    const memberships = await rows<{
-      team_id: string;
-      role: string;
-      teams: { name: string } | null;
-    }>(
-      ctx.client
-        .from("team_members")
-        .select("team_id,role,teams(name)")
-        .eq("workspace_id", ctx.id)
-        .eq("user_id", ctx.user.id),
-    );
-    teams = memberships.map((row) => ({
-      id: row.team_id,
-      name: row.teams?.name ?? "Team",
-    }));
-    for (const row of memberships)
-      if (row.role === "lead") leadTeams.add(row.team_id);
-  }
-  const accessibleProjects = data?.[1] ?? [];
+    : [null, [], []];
+  const teams = memberships.map((row) => ({
+    id: row.team_id,
+    name: row.teams?.name ?? "Team",
+  }));
+  const leadTeams = new Set(
+    memberships.filter((row) => row.role === "lead").map((row) => row.team_id),
+  );
   const projects = (
     ctx?.mentor
       ? accessibleProjects.filter(
@@ -73,7 +62,7 @@ export default async function Layout({
       mentor={ctx?.mentor ?? false}
       workspaceName={ctx?.settings.name || "Personal Workspace"}
       ready={Boolean(ctx)}
-      unread={data?.[0].count ?? 0}
+      unread={notifications?.count ?? 0}
       projects={projects}
       teams={teams}
       scope={ctx ? ctx.id + ":" + ctx.user.id : "guest"}

@@ -39,7 +39,8 @@ import {
 import { Board } from "./board";
 import { IssueForm } from "./issue-form";
 import { IssueHierarchy } from "./hierarchy";
-import { GitHubProject } from "./github-project";
+import { GitHubProject, githubData } from "./github-project";
+import { WorkspaceLink } from "./workspace-link";
 
 type ProjectMember = { user_id: string };
 type Sprint = {
@@ -151,44 +152,71 @@ export async function FileLinks({
   ) : null;
 }
 
-async function projectData(ctx: Context, pid: string) {
+async function projectData(ctx: Context, pid: string, view = "issue") {
   const { client } = ctx;
-  const { data, error } = await client
-    .from("projects")
-    .select("*")
-    .eq("workspace_id", ctx.id)
-    .eq("id", pid)
-    .maybeSingle();
-  if (error) throw Error(error.message);
-  if (!data) notFound();
-  const project = data as Project;
-  const [issues, profiles, team, projectMembers, manage] = await Promise.all([
-    rows<Issue>(
-      client
-        .from("issues")
-        .select("*")
-        .eq("project_id", pid)
-        .order("number")
-        .limit(10000),
-    ),
-    rows<Profile>(client.from("profiles").select("*").order("full_name")),
-    project.team_id
-      ? rows<ProjectMember>(
-          client
-            .from("team_members")
-            .select("user_id")
-            .eq("team_id", project.team_id),
-        )
-      : Promise.resolve([] as ProjectMember[]),
-    rows<ProjectMember>(
-      client.from("project_members").select("user_id").eq("project_id", pid),
-    ),
+  const needsIssues = [
+    "overview",
+    "board",
+    "hierarchy",
+    "sprints",
+    "issue",
+  ].includes(view);
+  const needsPeople = [
+    "overview",
+    "board",
+    "hierarchy",
+    "settings",
+    "issue",
+  ].includes(view);
+  const needsProfiles = needsPeople || view === "activity";
+  const fields = needsPeople
+    ? "*,teams!projects_workspace_id_team_id_fkey(team_members!team_members_workspace_id_team_id_fkey(user_id)),project_members!project_members_project_id_fkey(user_id)"
+    : needsProfiles
+      ? "*"
+      : "*,lead:profiles!projects_lead_id_fkey(id,full_name,username,avatar_url)";
+  const [result, access, issues, directory] = await Promise.all([
+    client
+      .from("projects")
+      .select(fields)
+      .eq("workspace_id", ctx.id)
+      .eq("id", pid)
+      .maybeSingle(),
     client.rpc("manages_project", { p: pid }),
+    needsIssues
+      ? rows<Issue>(
+          client
+            .from("issues")
+            .select("*")
+            .eq("project_id", pid)
+            .order("number")
+            .limit(10000),
+        )
+      : [],
+    needsProfiles
+      ? rows<Profile>(
+          client
+            .from("profiles")
+            .select("id,full_name,username,avatar_url")
+            .order("full_name"),
+        )
+      : [],
   ]);
+  if (result.error) throw Error(result.error.message);
+  if (!result.data || (view === "settings" && !access.data)) notFound();
+  const { teams, project_members, lead, ...project } =
+    result.data as unknown as Project & {
+      teams?: { team_members: ProjectMember[] } | null;
+      project_members?: ProjectMember[];
+      lead?: Profile | null;
+    };
+  const team = teams?.team_members ?? [];
+  const projectMembers = project_members ?? [];
+  const profiles = lead ? [lead] : directory;
+  const manage = Boolean(access.data);
   const eligible = new Set([...team, ...projectMembers].map((m) => m.user_id));
   const canUseSelf = project.team_id === null || eligible.has(ctx.user.id);
   const people = profiles.filter((p) =>
-    manage.data
+    manage
       ? eligible.has(p.id) || (canUseSelf && p.id === ctx.user.id)
       : p.id === ctx.user.id,
   );
@@ -198,7 +226,7 @@ async function projectData(ctx: Context, pid: string) {
     profiles,
     projectMembers,
     people,
-    manage: Boolean(manage.data),
+    manage,
   };
 }
 
@@ -268,9 +296,34 @@ export async function ProjectPage({
   filter?: string;
   notice?: string;
 }) {
+  if (tab === "backlog" || tab === "list")
+    redirect("/projects/" + id + "/board");
+  if (tab === "epics") redirect("/projects/" + id + "/hierarchy");
+  if (!tabs.some((t) => t.toLowerCase() === tab)) notFound();
+
   const { client, user } = ctx;
-  const { project, issues, profiles, projectMembers, people, manage } =
-    await projectData(ctx, id);
+  const [
+    { project, issues, profiles, projectMembers, people, manage },
+    activity,
+    milestones,
+    sprintData,
+    github,
+  ] = await Promise.all([
+    projectData(ctx, id, tab),
+    tab === "activity"
+      ? rows<Activity>(
+          client
+            .from("activity_logs")
+            .select("*")
+            .eq("project_id", id)
+            .order("created_at", { ascending: false })
+            .limit(100),
+        )
+      : [],
+    tab === "overview" ? loadMilestones(ctx, id) : [],
+    tab === "sprints" ? loadSprints(ctx, id) : null,
+    tab === "github" ? githubData(ctx, id) : null,
+  ]);
   const create = (
     <Dialog title="Create issue" trigger="Create issue">
       <IssueForm
@@ -285,14 +338,6 @@ export async function ProjectPage({
   );
   const tasks = issues.filter((i) => i.type === "task" || i.type === "subtask");
   const lead = profiles.find((profile) => profile.id === project.lead_id);
-  if (tab === "backlog" || tab === "list")
-    redirect("/projects/" + id + "/board");
-  if (tab === "epics") redirect("/projects/" + id + "/hierarchy");
-  if (
-    !tabs.some((t) => t.toLowerCase() === tab) ||
-    (tab === "settings" && !manage)
-  )
-    notFound();
   return (
     <>
       <PageHead
@@ -318,8 +363,14 @@ export async function ProjectPage({
           .map((t) => {
             const Icon = tabIcons[t];
             return (
-              <Link
+              <WorkspaceLink
                 key={t}
+                prefetch={
+                  ["Overview", "Board", "Hierarchy"].includes(t) &&
+                  t.toLowerCase() !== tab
+                    ? true
+                    : null
+                }
                 href={
                   "/projects/" +
                   id +
@@ -329,7 +380,7 @@ export async function ProjectPage({
               >
                 <Icon size={14} />
                 {t}
-              </Link>
+              </WorkspaceLink>
             );
           })}
       </nav>
@@ -389,33 +440,23 @@ export async function ProjectPage({
                 </div>
               </div>
             </Panel>
-            <Milestones ctx={ctx} id={id} manage={manage} />
+            <Milestones milestones={milestones} id={id} manage={manage} />
           </div>
           <Panel title="Issue hierarchy" action={create}>
             <IssueHierarchy issues={issues} profiles={profiles} compact />
           </Panel>
         </>
       )}
-      {tab === "sprints" && (
-        <Sprints ctx={ctx} id={id} manage={manage} issues={issues} />
+      {sprintData && (
+        <Sprints data={sprintData} id={id} manage={manage} issues={issues} />
       )}
       {tab === "activity" && (
         <Panel title="Project activity">
-          <Timeline
-            profiles={profiles}
-            activity={await rows<Activity>(
-              client
-                .from("activity_logs")
-                .select("*")
-                .eq("project_id", id)
-                .order("created_at", { ascending: false })
-                .limit(100),
-            )}
-          />
+          <Timeline profiles={profiles} activity={activity} />
         </Panel>
       )}
-      {tab === "github" && (
-        <GitHubProject ctx={ctx} id={id} manage={manage} notice={notice} />
+      {github && (
+        <GitHubProject data={github} id={id} manage={manage} notice={notice} />
       )}
       {tab === "settings" && (
         <div className="dashboard-grid">
@@ -469,22 +510,25 @@ export async function ProjectPage({
     </>
   );
 }
-async function Milestones({
-  ctx,
-  id,
-  manage,
-}: {
-  ctx: Context;
-  id: string;
-  manage: boolean;
-}) {
-  const milestones = await rows<Milestone>(
+function loadMilestones(ctx: Context, id: string) {
+  return rows<Milestone>(
     ctx.client
       .from("project_milestones")
       .select("*")
       .eq("project_id", id)
       .order("due_on"),
   );
+}
+
+function Milestones({
+  milestones,
+  id,
+  manage,
+}: {
+  milestones: Milestone[];
+  id: string;
+  manage: boolean;
+}) {
   return (
     <Panel
       title="Milestones"
@@ -529,18 +573,8 @@ async function Milestones({
     </Panel>
   );
 }
-async function Sprints({
-  ctx,
-  id,
-  manage,
-  issues,
-}: {
-  ctx: Context;
-  id: string;
-  manage: boolean;
-  issues: Issue[];
-}) {
-  const [sprints, items] = await Promise.all([
+function loadSprints(ctx: Context, id: string) {
+  return Promise.all([
     rows<Sprint>(
       ctx.client
         .from("sprints")
@@ -552,6 +586,19 @@ async function Sprints({
       ctx.client.from("sprint_issues").select("*").eq("project_id", id),
     ),
   ]);
+}
+
+function Sprints({
+  data: [sprints, items],
+  id,
+  manage,
+  issues,
+}: {
+  data: [Sprint[], SprintItem[]];
+  id: string;
+  manage: boolean;
+  issues: Issue[];
+}) {
   return (
     <>
       <Panel
@@ -661,11 +708,13 @@ export async function IssuePage({ ctx, id }: { ctx: Context; id: string }) {
     await rows<Issue>(client.from("issues").select("*").eq("id", id))
   )[0];
   if (!item) notFound();
-  const { project, issues, profiles, people, manage } = await projectData(
-    ctx,
-    item.project_id,
-  );
-  const [comments, files, activity] = await Promise.all([
+  const [
+    { project, issues, profiles, people, manage },
+    comments,
+    files,
+    activity,
+  ] = await Promise.all([
+    projectData(ctx, item.project_id),
     rows<Comment>(
       client
         .from("issue_comments")

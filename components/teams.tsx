@@ -1,3 +1,4 @@
+import { workspaceProjects } from "@/lib/supabase";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { UsersRound, FolderKanban } from "lucide-react";
@@ -94,16 +95,23 @@ export async function Teams({
       rows<Member>(
         client.from("team_members").select("*").eq("workspace_id", ctx.id),
       ),
-      rows<Profile>(client.from("profiles").select("*").order("full_name")),
-      rows<RequestRow>(client.from("team_requests").select("*")),
-      rows<{ user_id: string }>(
+      rows<Profile>(
         client
-          .from("workspace_members")
-          .select("user_id")
-          .eq("workspace_id", ctx.id)
-          .eq("role", "student")
-          .eq("active", true),
+          .from("profiles")
+          .select("id,full_name,username,avatar_url")
+          .order("full_name"),
       ),
+      rows<RequestRow>(client.from("team_requests").select("*")),
+      ctx.mentor && (mine || id)
+        ? rows<{ user_id: string }>(
+            client
+              .from("workspace_members")
+              .select("user_id")
+              .eq("workspace_id", ctx.id)
+              .eq("role", "student")
+              .eq("active", true),
+          )
+        : [],
     ]);
   const own = members.find((m) => m.user_id === user.id);
   const selected = id ?? (mine ? own?.team_id : undefined);
@@ -466,14 +474,7 @@ function RequestButtons({ request: r }: { request: RequestRow }) {
   );
 }
 export async function ProjectsIndex({ ctx }: { ctx: Context }) {
-  const accessible = await rows<Project>(
-    ctx.client
-      .from("projects")
-      .select("*")
-      .eq("workspace_id", ctx.id)
-      .order("name"),
-  );
-  const items = accessible;
+  const items = await workspaceProjects(ctx);
   return (
     <>
       <PageHead

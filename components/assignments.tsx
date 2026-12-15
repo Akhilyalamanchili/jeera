@@ -1,17 +1,10 @@
+import { assignmentData } from "@/lib/assignment-data";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ClipboardList } from "lucide-react";
 import { rows, type Context } from "@/lib/supabase";
 import { assignmentStatus, displayDate } from "@/lib/domain";
-import type {
-  Assignment,
-  Evaluation,
-  FileRow,
-  Profile,
-  Submission,
-  Target,
-  Team,
-} from "@/lib/types";
+import type { Assignment, Profile, Target, Team } from "@/lib/types";
 import { ActionForm, Dialog, Field, Files, Select, TextArea } from "./forms";
 import { Badge, Empty, PageHead, Panel, Table } from "./presentation";
 import { AssignmentForm } from "./assignment-form";
@@ -29,32 +22,15 @@ export async function Assignments({
   filter?: string;
 }) {
   const { client } = ctx;
-  const assignments = await rows<Assignment>(
-    id
-      ? client
-          .from("assignments")
-          .select("*")
-          .eq("workspace_id", ctx.id)
-          .eq("id", id)
-      : client
-          .from("assignments")
-          .select("*")
-          .eq("workspace_id", ctx.id)
-          .order("deadline"),
-  );
-  if (id && !assignments.length) notFound();
-  const ids = assignments.map((a) => a.id);
-  const [targets, profiles, teams, studentRows] = await Promise.all([
-    ids.length
-      ? rows<Target>(
-          client
-            .from("assignment_targets")
-            .select("*")
-            .in("assignment_id", ids),
-        )
-      : [],
+  const [history, profiles, teams, studentRows] = await Promise.all([
+    assignmentData(ctx, id, ctx.mentor && !id),
     ctx.mentor
-      ? rows<Profile>(client.from("profiles").select("*").order("full_name"))
+      ? rows<Profile>(
+          client
+            .from("profiles")
+            .select("id,full_name,username,avatar_url")
+            .order("full_name"),
+        )
       : [],
     ctx.mentor
       ? rows<Team>(
@@ -65,7 +41,7 @@ export async function Assignments({
             .order("name"),
         )
       : [],
-    ctx.mentor
+    ctx.mentor && !id
       ? rows<{ user_id: string }>(
           client
             .from("workspace_members")
@@ -76,33 +52,15 @@ export async function Assignments({
         )
       : [],
   ]);
-  const subs = targets.length
-    ? await rows<Submission>(
-        client
-          .from("assignment_submissions")
-          .select("*")
-          .in(
-            "target_id",
-            targets.map((t) => t.id),
-          )
-          .order("version", { ascending: false })
-          .limit(10000),
-      )
-    : [];
-  const reviews = subs.length
-    ? await rows<Evaluation>(
-        client
-          .from("assignment_evaluations")
-          .select("*")
-          .in(
-            "submission_id",
-            subs.map((s) => s.id),
-          )
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .limit(10000),
-      )
-    : [];
+  const {
+    assignments,
+    targets,
+    submissions: subs,
+    evaluations: reviews,
+    references,
+    attachments,
+  } = history;
+  if (id && !assignments.length) notFound();
   const status = (a: Assignment, t?: Target) => {
     const sub = subs.find((s) => s.target_id === t?.id);
     return assignmentStatus(
@@ -219,22 +177,6 @@ export async function Assignments({
     );
   }
   const a = assignments[0];
-  const [references, attachments] = await Promise.all([
-    rows<FileRow>(
-      client.from("assignment_attachments").select("*").eq("assignment_id", id),
-    ),
-    subs.length
-      ? rows<FileRow>(
-          client
-            .from("submission_attachments")
-            .select("*")
-            .in(
-              "submission_id",
-              subs.map((s) => s.id),
-            ),
-        )
-      : [],
-  ]);
   return (
     <>
       <PageHead
