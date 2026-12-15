@@ -7,6 +7,7 @@ import {
   Compass,
   Users,
   FolderKanban,
+  FolderOpen,
   SquareCheck,
   ClipboardList,
   Bell,
@@ -42,11 +43,13 @@ function workspaceStyle(color: WorkspaceColor): CSSProperties {
   } as CSSProperties;
 }
 const workspaceNav: NavItem[] = [
+  ["Todo", "/todos", SquareCheck],
   ["Dashboard", "/dashboard", LayoutDashboard],
   ["Discover Teams", "/teams", Compass],
   ["My Team", "/my-team", Users],
   ["My Tasks", "/my-tasks", SquareCheck],
   ["Assignments", "/assignments", ClipboardList],
+  ["Documents", "/documents", FolderOpen],
 ];
 const projectsEntry: NavItem = ["Projects", "/projects", FolderKanban];
 const management: NavItem[] = [
@@ -124,7 +127,11 @@ export function Shell({
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
-  const primaryNav = mentor ? [] : workspaceNav;
+  const primaryNav = mentor
+    ? workspaceNav.filter(
+        ([, href]) => href === "/todos" || href === "/documents",
+      )
+    : workspaceNav;
   const entries = [...primaryNav, projectsEntry, ...(mentor ? management : [])];
   const exact = entries.find(([, href]) => path === href);
   const section =

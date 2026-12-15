@@ -2,17 +2,26 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { workspace } from "@/lib/supabase";
-import { githubConfig, callback } from "@/lib/github";
+import { githubAppConfig, githubOAuthConfig, callback } from "@/lib/github";
 import { appUrl } from "@/lib/config";
 export async function GET(request: Request) {
   const ctx = await workspace();
-  const config = githubConfig();
+  const config = githubOAuthConfig();
   if (!ctx || !config)
-    return new Response("Configure the GitHub App first.", { status: 503 });
+    return new Response("Configure the GitHub OAuth credentials first.", {
+      status: 503,
+    });
   const search = new URL(request.url).searchParams;
   const pid = search.get("project");
   const repo = search.get("repo");
   if (pid) {
+    if (!githubAppConfig())
+      return new Response(
+        "Configure the GitHub App installation credentials first.",
+        {
+          status: 503,
+        },
+      );
     if (
       !z.uuid().safeParse(pid).success ||
       !repo ||

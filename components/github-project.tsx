@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { GitBranch, GitPullRequest } from "lucide-react";
 import { rows, type Context } from "@/lib/supabase";
-import { githubConfig } from "@/lib/github";
+import { githubConfig, githubAppConfig } from "@/lib/github";
 import { displayDate } from "@/lib/domain";
 import { Badge, Empty, Panel, Table } from "./presentation";
 import { Button } from "./ui/button";
@@ -36,6 +36,7 @@ export async function GitHubProject({
   notice?: string;
 }) {
   const config = githubConfig();
+  const appConfig = githubAppConfig();
   const repos = await rows<Repo>(
     ctx.client.from("github_repositories").select("*").eq("project_id", id),
   );
@@ -56,7 +57,7 @@ export async function GitHubProject({
     <>
       <Panel
         title="Connected repositories"
-        description="GitHub App access is read-only."
+        description="Connected repositories from the JEERA GitHub App."
       >
         {notice && (
           <p
@@ -115,7 +116,9 @@ export async function GitHubProject({
               </>
             ) : (
               <p className="muted">
-                Configure the GitHub App credentials to link repositories.
+                {appConfig
+                  ? "GitHub OAuth credentials are missing. Add GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET to link repositories."
+                  : "GitHub App installation credentials are incomplete. Add GITHUB_APP_SLUG and a valid PEM private key in GITHUB_APP_PRIVATE_KEY."}
               </p>
             )}
           </div>
@@ -139,7 +142,16 @@ export async function GitHubProject({
             "Contributors",
             new Set(events.map((e) => e.actor_login).filter(Boolean)).size,
           ],
+          ["Issues tracked", events.filter((e) => e.kind === "issue").length],
+          [
+            "Commit statuses",
+            events.filter((e) => e.kind === "commit_status").length,
+          ],
           ["Review events", events.filter((e) => e.kind === "review").length],
+          [
+            "Merge queue events",
+            events.filter((e) => e.kind === "merge_queue").length,
+          ],
         ].map(([label, value]) => (
           <Panel title={String(label)} key={label}>
             <div className="padded">

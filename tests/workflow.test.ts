@@ -331,6 +331,28 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
     await scalar("select issue_id result from github_activity"),
     task,
   );
+  const statusEvent = JSON.stringify([
+    {
+      kind: "commit_status",
+      id: "sha:checks",
+      title: "checks: passed",
+      actor: "student",
+      url: "https://github.com/acme/jeera/commit/sha",
+      state: "success",
+      date: "2026-12-14T01:00:00Z",
+      keys: [],
+    },
+  ]);
+  await db.query(
+    "select ingest_github('delivery-status','status',7,9,$1,null,'{}',null)",
+    [statusEvent],
+  );
+  assert.equal(
+    await scalar(
+      "select count(*)::int result from github_activity where kind='commit_status'",
+    ),
+    1,
+  );
   await as(other);
   assert.equal(
     await scalar("select count(*)::int result from github_activity"),
@@ -424,6 +446,100 @@ test("migrations and RLS support the JEERA workflow", async (t) => {
       [personalProject],
     ),
     0,
+  );
+  await as(other);
+  const todo = await scalar<string>(
+    "insert into personal_todos(workspace_id,title) values($1,'Prepare demo') returning id result",
+    [workspace],
+  );
+  assert.equal(
+    await scalar("select count(*)::int result from personal_todos"),
+    1,
+  );
+  await as(lead);
+  assert.equal(
+    await scalar("select count(*)::int result from personal_todos"),
+    0,
+  );
+  await assert.rejects(
+    db.query(
+      "insert into personal_todos(workspace_id,user_id,title) values($1,$2,'Spoofed')",
+      [workspace, other],
+    ),
+  );
+  await db.query("update personal_todos set completed=true where id=$1", [
+    todo,
+  ]);
+  await as(other);
+  assert.equal(
+    await scalar("select completed result from personal_todos where id=$1", [
+      todo,
+    ]),
+    false,
+  );
+  await db.query("update personal_todos set completed=true where id=$1", [
+    todo,
+  ]);
+  assert.equal(
+    await scalar("select completed result from personal_todos where id=$1", [
+      todo,
+    ]),
+    true,
+  );
+  await db.query("delete from personal_todos where id=$1", [todo]);
+  assert.equal(
+    await scalar("select count(*)::int result from personal_todos"),
+    0,
+  );
+  await as(other);
+  const documentPath = "documents/" + workspace + "/" + other + "/doc1";
+  const documentId = await scalar<string>(
+    "insert into workspace_documents(workspace_id,uploaded_by,kind,title,path,filename) values($1,$2,'assignment','Week 1',$3,'week1.pdf') returning id result",
+    [workspace, other, documentPath],
+  );
+  await db.query(
+    "insert into storage.objects(bucket_id,name) values('jeera-files',$1)",
+    [documentPath],
+  );
+  assert.equal(
+    await scalar("select count(*)::int result from storage.objects"),
+    1,
+  );
+  await as(lead);
+  assert.equal(
+    await scalar("select count(*)::int result from workspace_documents"),
+    1,
+  );
+  assert.equal(
+    await scalar("select count(*)::int result from storage.objects"),
+    1,
+  );
+  await assert.rejects(
+    db.query(
+      "insert into workspace_documents(workspace_id,uploaded_by,kind,title,path,filename) values($1,$2,'document','Notes',$3,'notes.pdf')",
+      [workspace, lead, "documents/" + workspace + "/" + lead + "/doc2"],
+    ),
+  );
+  await assert.rejects(
+    db.query(
+      "insert into storage.objects(bucket_id,name) values('jeera-files',$1)",
+      ["documents/" + workspace + "/" + other + "/other"],
+    ),
+  );
+  await as(mentor);
+  await db.query(
+    "insert into workspace_documents(workspace_id,uploaded_by,kind,title,path,filename) values($1,$2,'document','Syllabus',$3,'syllabus.pdf')",
+    [workspace, mentor, "documents/" + workspace + "/" + mentor + "/doc3"],
+  );
+  await db.query("delete from workspace_documents where id=$1", [documentId]);
+  await db.query(
+    "delete from storage.objects where bucket_id='jeera-files' and name=$1",
+    [documentPath],
+  );
+  await as(other);
+  assert.equal(
+    await scalar("select count(*)::int result from workspace_documents"),
+    1,
   );
   await db.exec("reset role");
   await db.query(

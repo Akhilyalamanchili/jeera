@@ -453,6 +453,111 @@ export async function mutate(_: Result, form: FormData): Promise<Result> {
         result = await q;
         break;
       }
+      case "document.upload": {
+        const v = parse(
+          z.object({
+            kind: z.enum(["assignment", "document"]),
+            title: z.string().trim().max(200),
+            notes: body,
+          }),
+        );
+        if (v.kind === "document" && !context.mentor)
+          throw Error("Mentor access required");
+        const files = form
+          .getAll("files")
+          .filter(
+            (file): file is File => file instanceof File && file.size > 0,
+          );
+        const attachments = await upload("documents", w);
+        if (!attachments.length) throw Error("Choose a file to upload.");
+        const rows = attachments.map((attachment, index) => ({
+          workspace_id: w,
+          uploaded_by: user.id,
+          kind: v.kind,
+          title:
+            v.title && attachments.length === 1
+              ? v.title
+              : v.title
+                ? v.title + " · " + attachment.filename
+                : attachment.filename,
+          notes: v.notes,
+          path: attachment.path,
+          filename: attachment.filename,
+          mime_type: files[index]?.type || null,
+          size_bytes: files[index]?.size ?? null,
+        }));
+        result = await client
+          .from("workspace_documents")
+          .insert(rows)
+          .select("id");
+        break;
+      }
+      case "document.delete": {
+        const { id } = parse(textId);
+        const document = await client
+          .from("workspace_documents")
+          .select("path")
+          .eq("id", id)
+          .maybeSingle();
+        if (document.error) throw Error(document.error.message);
+        if (!document.data) throw Error("Document not found");
+        const removal = await client.storage
+          .from("jeera-files")
+          .remove([document.data.path]);
+        if (removal.error) throw Error(removal.error.message);
+        result = await client
+          .from("workspace_documents")
+          .delete()
+          .eq("id", id)
+          .select("id")
+          .single();
+        break;
+      }
+      case "todo.create": {
+        const v = parse(z.object({ title: z.string().trim().min(1).max(240) }));
+        result = await client
+          .from("personal_todos")
+          .insert({ workspace_id: w, user_id: user.id, title: v.title })
+          .select("id")
+          .single();
+        break;
+      }
+      case "todo.toggle": {
+        const v = parse(z.object({ id: uuid, completed: checked }));
+        result = await client
+          .from("personal_todos")
+          .update({
+            completed: v.completed,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", v.id)
+          .eq("user_id", user.id)
+          .select("id")
+          .single();
+        break;
+      }
+      case "todo.rename": {
+        const v = parse(
+          z.object({ id: uuid, title: z.string().trim().min(1).max(240) }),
+        );
+        result = await client
+          .from("personal_todos")
+          .update({ title: v.title, updated_at: new Date().toISOString() })
+          .eq("id", v.id)
+          .eq("user_id", user.id)
+          .select("id")
+          .single();
+        break;
+      }
+      case "todo.delete": {
+        const { id } = parse(textId);
+        result = await client
+          .from("personal_todos")
+          .delete()
+          .eq("id", id)
+          .eq("user_id", user.id);
+        break;
+      }
       case "profile.update": {
         const v = parse(
           z.object({

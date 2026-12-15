@@ -1,12 +1,13 @@
 import Link from "next/link";
-import { Bell, GitBranch } from "lucide-react";
+import { Bell } from "lucide-react";
 import { rows, type Context } from "@/lib/supabase";
 import { displayDate } from "@/lib/domain";
-import { githubConfig } from "@/lib/github";
+import { githubOAuthConfig } from "@/lib/github";
+import { loadGitHubProfile } from "@/lib/github-profile";
+import { GitHubActivity, GitHubIdentity } from "./github-profile";
 import type { Announcement, Notice, Profile } from "@/lib/types";
 import { ActionForm, Dialog, Field, TextArea } from "./forms";
 import { Badge, Empty, PageHead, Panel, Table } from "./presentation";
-import { Button } from "./ui/button";
 
 export async function Notifications({ ctx }: { ctx: Context }) {
   const notices = await rows<Notice>(
@@ -67,7 +68,7 @@ export async function Notifications({ ctx }: { ctx: Context }) {
     </>
   );
 }
-export function ProfileSettings({
+export async function ProfileSettings({
   ctx,
   notice,
 }: {
@@ -75,6 +76,10 @@ export function ProfileSettings({
   notice?: string;
 }) {
   const p = ctx.profile;
+  const github = p?.github_username
+    ? await loadGitHubProfile(p.github_username)
+    : { profile: null, commits: [] };
+  const canConnect = Boolean(githubOAuthConfig());
   return (
     <>
       <PageHead
@@ -129,48 +134,21 @@ export function ProfileSettings({
               </Link>
             </div>
           </Panel>
-          <Panel title="GitHub identity">
-            <div className="padded form-stack">
-              {notice && (
-                <p
-                  role="status"
-                  className={
-                    notice === "connected" ? "success-text" : "error-text"
-                  }
-                >
-                  {notice === "connected"
-                    ? "GitHub identity connected."
-                    : "GitHub authorization could not be completed."}
-                </p>
-              )}
-              {p?.github_username && (
-                <a
-                  href={
-                    "https://github.com/" +
-                    encodeURIComponent(p.github_username)
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  @{p.github_username}
-                </a>
-              )}
-              {githubConfig() ? (
-                <form action="/api/github/start">
-                  <Button variant="outline">
-                    <GitBranch size={16} />
-                    {p?.github_username ? "Reconnect GitHub" : "Connect GitHub"}
-                  </Button>
-                </form>
-              ) : (
-                <p className="muted">
-                  GitHub App credentials are required to connect an identity.
-                </p>
-              )}
-            </div>
-          </Panel>
+          <GitHubIdentity
+            username={p?.github_username ?? null}
+            profile={github.profile}
+            notice={notice}
+            canConnect={canConnect}
+          />
         </div>
       </div>
+      {p?.github_username && (
+        <GitHubActivity
+          username={p.github_username}
+          profile={github.profile}
+          commits={github.commits}
+        />
+      )}
     </>
   );
 }

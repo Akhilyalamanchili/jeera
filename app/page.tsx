@@ -1,10 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { redirect } from "next/navigation";
 import {
   ArrowRight,
   Box,
-  CheckCircle2,
   ClipboardList,
   Columns3,
   FolderKanban,
@@ -16,7 +16,8 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
-import { Brand, CuminSeeds } from "@/components/brand";
+import { Brand, BrandMark } from "@/components/brand";
+import { LandingEffects } from "@/components/landing-effects";
 import { LandingMobileMenu } from "@/components/landing-mobile-menu";
 import { Button } from "@/components/ui/button";
 import { session } from "@/lib/supabase";
@@ -51,7 +52,7 @@ const steps = [
 const heroFeatures = [
   {
     icon: Zap,
-    title: "Agile project management",
+    title: "Agile delivery workflow",
     detail: "Plan sprints, track progress, ship faster.",
   },
   {
@@ -110,12 +111,57 @@ const features = [
   },
 ];
 
+const productPoints = [
+  {
+    title: "Issue peek panels",
+    detail:
+      "keep descriptions, estimates, assignees, and status changes in context.",
+  },
+  {
+    title: "Quick filters",
+    detail:
+      "surface your issues and overdue work without rebuilding the board.",
+  },
+  {
+    title: "Workspace colors",
+    detail:
+      "give every team a distinct JetBrains-style identity across projects.",
+  },
+];
+
+const shotColumns = [
+  {
+    label: "To do",
+    cards: [
+      ["TES-18", "Event discovery", "High"],
+      ["TES-23", "RSVP management", "Critical"],
+    ],
+  },
+  {
+    label: "In progress",
+    cards: [
+      ["TES-19", "Build event list page", "High"],
+      ["TES-24", "Design RSVP model", "Medium"],
+    ],
+  },
+  {
+    label: "Done",
+    cards: [
+      ["TES-12", "Role-based access", "Critical"],
+      ["TES-21", "Add empty state", "Low"],
+    ],
+  },
+];
+
+const revealDelay = (ms: number) => ({ "--delay": `${ms}ms` }) as CSSProperties;
+
 export default async function LandingPage() {
   const user = await session();
   if (user) redirect("/dashboard");
 
   return (
     <div className="landing">
+      <LandingEffects />
       <header className="landing-nav">
         <div className="landing-inner landing-nav-inner">
           <Link href="/" className="landing-brand" aria-label="JEERA home">
@@ -195,144 +241,197 @@ export default async function LandingPage() {
           </div>
         </section>
 
-        <section id="workflow" className="section">
+        <section id="workflow" className="section workflow-section">
           <div className="landing-inner">
-            <div className="section-head">
-              <span className="eyebrow">Workflow</span>
-              <h2>From first idea to shipped release</h2>
+            <div className="section-head split-head" data-reveal>
+              <div>
+                <span className="eyebrow">Workflow</span>
+                <h2>
+                  From first idea to <em>shipped release</em>
+                </h2>
+              </div>
               <p>
                 A single, predictable path for every piece of work — no
                 spreadsheets, no status meetings, no guesswork.
               </p>
             </div>
-            <ol className="workflow-grid">
-              {steps.map((step, index) => (
-                <li key={step.title}>
-                  <span className="step-number">{index + 1}</span>
-                  <span className="step-icon">
-                    <step.icon size={20} />
-                  </span>
-                  <h3>{step.title}</h3>
-                  <p>{step.detail}</p>
-                </li>
-              ))}
-            </ol>
+            <div className="workflow-wrap">
+              <span className="workflow-line" data-reveal aria-hidden="true" />
+              <ol className="workflow-grid">
+                {steps.map((step, index) => (
+                  <li
+                    key={step.title}
+                    data-reveal
+                    style={revealDelay(index * 90)}
+                  >
+                    <div className="step-top">
+                      <span className="step-number">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <span className="step-icon">
+                        <step.icon size={19} />
+                      </span>
+                    </div>
+                    <h3>{step.title}</h3>
+                    <p>{step.detail}</p>
+                    <span className="step-arrow" aria-hidden="true">
+                      <ArrowRight size={15} />
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
         </section>
 
         <section id="product" className="section product-section">
           <div className="landing-inner product-grid">
-            <div className="product-copy">
+            <div className="product-copy" data-reveal>
               <span className="eyebrow">Product</span>
-              <h2>One workspace from first seed to shipped release</h2>
+              <h2>
+                One workspace from first seed to <em>shipped release</em>
+              </h2>
               <p>
                 Plan the hierarchy, run the board, and keep every detail one
-                click away. JEERA gives engineering teams the structure of
-                Jira with the clarity of a modern workspace.
+                click away. JEERA gives engineering teams the structure of Jira
+                with the clarity of a modern workspace.
               </p>
               <ul className="product-points">
-                <li>
-                  <CheckCircle2 size={16} />
-                  <span>
-                    <strong>Issue peek panels</strong> keep descriptions,
-                    estimates, assignees, and status changes in context.
-                  </span>
-                </li>
-                <li>
-                  <CheckCircle2 size={16} />
-                  <span>
-                    <strong>Quick filters</strong> surface your issues and
-                    overdue work without rebuilding the board.
-                  </span>
-                </li>
-                <li>
-                  <CheckCircle2 size={16} />
-                  <span>
-                    <strong>Workspace colors</strong> give every team a
-                    distinct JetBrains-style identity.
-                  </span>
-                </li>
+                {productPoints.map((point, index) => (
+                  <li key={point.title}>
+                    <span className="point-number">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <span>
+                      <strong>{point.title}</strong> {point.detail}
+                    </span>
+                  </li>
+                ))}
               </ul>
-              <Button asChild variant="outline">
-                <Link href="/register">
-                  Try the workspace
-                  <ArrowRight size={15} />
-                </Link>
-              </Button>
+              <Link href="/register" className="product-link">
+                Try the workspace
+                <ArrowRight size={15} />
+              </Link>
             </div>
 
-            <div className="product-shot" aria-hidden="true">
-              <div className="shot-topbar">
-                <span />
-                <span />
-                <span />
-                <i>app.jeera.dev/dashboard</i>
-              </div>
-              <div className="shot-app">
-                <aside className="shot-side">
-                  <div className="shot-brand">
-                    <b>
-                      <CuminSeeds size={13} />
-                    </b>{" "}
-                    JEERA
+            <div
+              className="product-visual"
+              data-reveal
+              style={revealDelay(120)}
+            >
+              <div className="product-stage" aria-hidden="true">
+                <div className="stage-glow" />
+                <div className="product-shot">
+                  <div className="shot-topbar">
+                    <span />
+                    <span />
+                    <span />
+                    <i>app.jeera.dev/projects/test-project/board</i>
                   </div>
-                  {[
-                    ["Dashboard", true],
-                    ["Projects", false],
-                    ["My tasks", false],
-                    ["Teams", false],
-                    ["Assignments", false],
-                  ].map(([label, active]) => (
-                    <span
-                      key={String(label)}
-                      className={active ? "shot-nav on" : "shot-nav"}
-                    >
-                      <i />
-                      {label}
-                    </span>
-                  ))}
-                </aside>
-                <div className="shot-main">
-                  <div className="shot-head">
-                    <div>
-                      <strong>Product launch</strong>
-                      <small>12 open tasks · 4 in review</small>
+                  <div className="shot-app">
+                    <aside className="shot-side">
+                      <div className="shot-brand">
+                        <b>
+                          <BrandMark size={13} />
+                        </b>{" "}
+                        JEERA
+                      </div>
+                      {[
+                        ["Dashboard", false],
+                        ["Todo", false],
+                        ["Projects", true],
+                        ["Teams", false],
+                        ["Assignments", false],
+                      ].map(([label, active]) => (
+                        <span
+                          key={String(label)}
+                          className={active ? "shot-nav on" : "shot-nav"}
+                        >
+                          <i />
+                          {label}
+                        </span>
+                      ))}
+                    </aside>
+                    <div className="shot-main">
+                      <div className="shot-head">
+                        <div>
+                          <small className="shot-crumb">
+                            Projects / Test project
+                          </small>
+                          <strong>Board</strong>
+                        </div>
+                        <span className="shot-chip">On track</span>
+                      </div>
+                      <div className="shot-stats">
+                        {[
+                          ["Completed", "68%"],
+                          ["In progress", "14"],
+                          ["Due this week", "6"],
+                        ].map(([label, value]) => (
+                          <div key={label} className="shot-stat">
+                            <small>{label}</small>
+                            <b>{value}</b>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="shot-cols">
+                        {shotColumns.map((column) => (
+                          <div className="shot-col" key={column.label}>
+                            <small>
+                              {column.label} <i>{column.cards.length}</i>
+                            </small>
+                            {column.cards.map(([key, title, priority]) => (
+                              <div className="shot-card" key={key}>
+                                <div className="shot-card-top">
+                                  <span>{key}</span>
+                                  <i />
+                                </div>
+                                <b>{title}</b>
+                                <div className="shot-card-meta">
+                                  <span>{priority}</span>
+                                  <em />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    <span className="shot-chip">On track</span>
                   </div>
-                  <div className="shot-stats">
-                    {[
-                      ["Completed", "68%"],
-                      ["In progress", "14"],
-                      ["Due this week", "6"],
-                    ].map(([label, value]) => (
-                      <div key={label} className="shot-stat">
-                        <small>{label}</small>
-                        <b>{value}</b>
-                      </div>
-                    ))}
+                </div>
+
+                <div className="floating-peek">
+                  <div className="peek-top">
+                    <span className="peek-key">TES-19</span>
+                    <span className="peek-status">In Progress</span>
                   </div>
-                  <div className="shot-cols">
-                    {[
-                      ["To do", 3],
-                      ["In progress", 2],
-                      ["Done", 2],
-                    ].map(([label, count]) => (
-                      <div className="shot-col" key={String(label)}>
-                        <small>
-                          {label} <i>{count}</i>
-                        </small>
-                        {Array.from({ length: Number(count) }).map(
-                          (_, index) => (
-                            <div className="shot-card" key={index}>
-                              <span />
-                              <b />
-                              <i />
-                            </div>
-                          ),
-                        )}
-                      </div>
-                    ))}
+                  <strong>Build event list page</strong>
+                  <p>Search, filters, and empty state for campus events.</p>
+                  <div className="peek-progress">
+                    <span />
+                  </div>
+                  <div className="peek-foot">
+                    <span>High</span>
+                    <span>8h</span>
+                    <span>Dec 20</span>
+                  </div>
+                </div>
+
+                <div className="floating-tree">
+                  <small>Epic hierarchy</small>
+                  <div className="tree-node epic">
+                    <i />
+                    Campus event platform
+                  </div>
+                  <div className="tree-node story">
+                    <span />
+                    <i />
+                    Event discovery
+                  </div>
+                  <div className="tree-node task">
+                    <span />
+                    <i />
+                    Build event list page
                   </div>
                 </div>
               </div>
@@ -340,49 +439,69 @@ export default async function LandingPage() {
           </div>
         </section>
 
-        <section id="features" className="section section-alt">
+        <section id="features" className="section section-alt features-section">
           <div className="landing-inner">
-            <div className="section-head">
-              <span className="eyebrow">Features</span>
-              <h2>Everything your team needs to deliver</h2>
+            <div className="section-head split-head" data-reveal>
+              <div>
+                <span className="eyebrow">Features</span>
+                <h2>
+                  Everything your team needs to <em>deliver</em>
+                </h2>
+              </div>
               <p>
                 Purpose-built for engineering work, with the structure and
                 controls modern teams expect.
               </p>
             </div>
             <div className="feature-grid">
-              {features.map((feature) => (
-                <article className="feature-card" key={feature.title}>
-                  <span className="feature-icon">
-                    <feature.icon size={20} />
-                  </span>
+              {features.map((feature, index) => (
+                <article
+                  className="feature-card"
+                  key={feature.title}
+                  data-reveal
+                  style={revealDelay(index * 65)}
+                >
+                  <div className="feature-top">
+                    <span className="feature-index">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <span className="feature-icon">
+                      <feature.icon size={19} />
+                    </span>
+                  </div>
                   <h3>{feature.title}</h3>
                   <p>{feature.detail}</p>
+                  <span className="feature-arrow" aria-hidden="true">
+                    <ArrowRight size={14} />
+                  </span>
                 </article>
               ))}
             </div>
           </div>
         </section>
 
-        <section className="section">
+        <section className="section cta-section">
           <div className="landing-inner">
-            <div className="cta-band">
-              <span className="cta-mark">
-                <CuminSeeds size={42} />
-              </span>
-              <div>
-                <h2>Bring your team’s work into focus</h2>
+            <div className="cta-band" data-reveal>
+              <div className="cta-glow" aria-hidden="true" />
+              <div className="cta-copy">
+                <span className="eyebrow">Start building</span>
+                <h2>
+                  Give your team a calmer way to <em>ship.</em>
+                </h2>
                 <p>
                   Sign up, invite your classmates, and start shipping in
                   minutes.
                 </p>
               </div>
-              <Button asChild className="button-lg">
-                <Link href="/register">
-                  Get started
-                  <ArrowRight size={16} />
-                </Link>
-              </Button>
+              <div className="cta-side">
+                <Button asChild className="button-lg cta-button">
+                  <Link href="/register">
+                    Create your workspace
+                    <ArrowRight size={16} />
+                  </Link>
+                </Button>
+              </div>
             </div>
           </div>
         </section>
@@ -391,10 +510,8 @@ export default async function LandingPage() {
       <footer className="landing-footer">
         <div className="landing-inner footer-main">
           <div className="footer-brand">
-            <Brand tagline="PROJECT MANAGEMENT" />
-            <p>
-              One focused home for your team’s projects, tasks, and ideas.
-            </p>
+            <Brand />
+            <p>One focused home for your team’s projects, tasks, and ideas.</p>
           </div>
           <div className="footer-links">
             <div className="footer-column">

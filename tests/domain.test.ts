@@ -78,3 +78,55 @@ test("generates valid project keys from names", () => {
   for (const name of ["My Project", "123 ideas", "A", "!!!", "x".repeat(50)])
     assert.match(projectKey(name), /^[A-Z][A-Z0-9]{1,9}$/);
 });
+
+test("parses issues, commit statuses, and merge queue webhooks", () => {
+  const issue = parseEvents("issues", {
+    action: "opened",
+    repository: { id: 9, html_url: "https://github.com/acme/jeera" },
+    sender: { login: "octocat" },
+    issue: {
+      number: 12,
+      title: "JEA-7 Fix login",
+      body: "Details",
+      html_url: "https://github.com/acme/jeera/issues/12",
+      state: "open",
+      updated_at: "2026-12-14T10:00:00Z",
+      user: { login: "octocat" },
+    },
+  }).events;
+  assert.equal(issue.length, 1);
+  assert.equal(issue[0].kind, "issue");
+  assert.deepEqual(issue[0].keys, ["JEA-7"]);
+
+  const status = parseEvents("status", {
+    repository: { id: 9, html_url: "https://github.com/acme/jeera" },
+    sender: { login: "ci" },
+    sha: "abc123",
+    state: "success",
+    context: "checks/build",
+    description: "JEA-7 passed",
+    updated_at: "2026-12-14T11:00:00Z",
+  }).events;
+  assert.equal(status.length, 1);
+  assert.equal(status[0].kind, "commit_status");
+  assert.equal(status[0].state, "success");
+  assert.deepEqual(status[0].keys, ["JEA-7"]);
+
+  const merge = parseEvents("merge_group", {
+    action: "checks_requested",
+    repository: { id: 9, html_url: "https://github.com/acme/jeera" },
+    sender: { login: "octocat" },
+    merge_group: {
+      head_sha: "def456",
+      head_ref: "refs/heads/JEA-9-merge",
+      head_commit: {
+        message: "Merge JEA-9",
+        timestamp: "2026-12-14T12:00:00Z",
+      },
+    },
+  }).events;
+  assert.equal(merge.length, 1);
+  assert.equal(merge[0].kind, "merge_queue");
+  assert.equal(merge[0].state, "checks_requested");
+  assert.deepEqual(merge[0].keys, ["JEA-9"]);
+});

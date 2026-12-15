@@ -2,11 +2,17 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { workspace, service } from "@/lib/supabase";
-import { appJwt, githubApi, githubConfig, userToken } from "@/lib/github";
+import {
+  appJwt,
+  githubApi,
+  githubAppConfig,
+  githubOAuthConfig,
+  userToken,
+} from "@/lib/github";
 import { appUrl } from "@/lib/config";
 export async function GET(request: Request) {
   const ctx = await workspace();
-  const config = githubConfig();
+  const oauth = githubOAuthConfig();
   const jar = await cookies();
   const cookie = jar.get("jeera_github");
   jar.set("jeera_github", "", { path: "/api/github", maxAge: 0 });
@@ -25,17 +31,19 @@ export async function GET(request: Request) {
     const code = search.get("code");
     if (
       !ctx ||
-      !config ||
+      !oauth ||
       !code ||
       saved.state !== search.get("state") ||
       saved.user !== ctx.user.id
     )
       throw Error("Invalid authorization session");
-    const token = await userToken(code, config);
+    const token = await userToken(code, oauth);
     const identity = z
       .object({ id: z.number(), login: z.string() })
       .parse(await githubApi("/user", token));
     if (saved.pid && saved.repo) {
+      const app = githubAppConfig();
+      if (!app) throw Error("GitHub App installation credentials required");
       const permitted = await ctx.client.rpc("manages_project", {
         p: saved.pid,
       });
@@ -59,7 +67,7 @@ export async function GET(request: Request) {
           account: z.object({ login: z.string() }),
           suspended_at: z.string().nullable(),
         })
-        .parse(await githubApi(path + "/installation", appJwt(config)));
+        .parse(await githubApi(path + "/installation", appJwt(app)));
       if (installation.suspended_at)
         throw Error("GitHub installation is suspended");
       const { error } = await service().rpc("link_github_repo", {

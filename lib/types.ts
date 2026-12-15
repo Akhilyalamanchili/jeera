@@ -108,6 +108,28 @@ export type Notice = {
   read_at: string | null;
   created_at: string;
 };
+export type Todo = {
+  id: string;
+  workspace_id: string;
+  user_id: string;
+  title: string;
+  completed: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type WorkspaceDocument = {
+  id: string;
+  workspace_id: string;
+  uploaded_by: string;
+  kind: "assignment" | "document";
+  title: string;
+  notes: string;
+  path: string;
+  filename: string;
+  mime_type: string | null;
+  size_bytes: number | null;
+  created_at: string;
+};
 export type Announcement = {
   id: string;
   title: string;
